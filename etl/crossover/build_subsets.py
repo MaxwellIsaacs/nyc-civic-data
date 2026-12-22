@@ -14,12 +14,10 @@ Privacy invariant:
   expose only an integer boolean flag (`is_corporate_owner`) inferred from
   corporate/institutional entity tokens on the public DOF RPAD roll.
 
-Abatement note:
-  In upstream combined.sqlite builds, `has_421a` is 0 on all rows while
-  `total_abatement_amount` holds the actual dollar tax-bill abatement
-  ($1.555B across 110,226 parcels) and `has_j51` flags J-51 parcels. All
-  abatement counts and sums in this script therefore key off
-  `total_abatement_amount > 0`.
+Units of count:
+  Tax tables count tax lots. Housing and crossover tables count buildings: all lots of a
+  condo are one building (tables `buildings` and `building_housing`, build_combined.py).
+  Abatement counts key off `total_abatement_amount > 0`.
 """
 
 from __future__ import annotations
@@ -53,6 +51,13 @@ TAXCLASS_ORDER: dict[str, int] = {
         ["1", "1a", "1b", "1c", "1d", "2", "2a", "2b", "2c", "3", "4", "4a"], start=1
     )
 }
+
+# violation_load_vs_tax_rate.csv. DOF puts rentals of 11 or more units in class 2 and most
+# smaller ones in 2a to 2c, whose assessment growth is capped, so the two are never pooled.
+# Exemptions are split out because they drive the rate: new 421-a buildings have both low
+# tax and few violations, which looks like a violation effect when they are mixed in.
+RENTAL_SIZES: list[str] = ["large", "small"]
+EXEMPTION_GROUPS: list[str] = ["all", "none", "421a", "other"]
 
 OPEN_BC_BIN_ORDER: list[str] = ["0", "1-4", "5-9", "10-19", "20-49", "50+"]
 
@@ -212,7 +217,7 @@ def build_tax_and_sales_tables(
     nta_c2_rates: dict[str, list[float]] = defaultdict(list)
     nta_mtpu: dict[str, list[float]] = defaultdict(list)
 
-    # Accumulators for sales_benchmarks (sale_price >= 100000)
+    # Accumulators for sales_benchmarks
     nta_sales: dict[tuple[int, str, str], list[tuple[int, int, float | None]]] = defaultdict(list)
     boro_sales: dict[tuple[int, str], list[tuple[int, int, float | None]]] = defaultdict(list)
 
@@ -229,8 +234,6 @@ def build_tax_and_sales_tables(
             total_abatement_amount,
             effective_rate,
             monthly_tax_per_unit,
-            sale_price,
-            year_built,
             ct2020,
             nta2020
         FROM properties
@@ -248,8 +251,6 @@ def build_tax_and_sales_tables(
         total_abatement_amount,
         effective_rate,
         monthly_tax_per_unit,
-        sale_price,
-        year_built,
         ct2020,
         raw_nta,
     ) in cur.execute(query):
@@ -312,14 +313,24 @@ def build_tax_and_sales_tables(
             if mtpu is not None and mtpu > 0:
                 nta_mtpu[nta].append(mtpu)
 
-        # 4. sales_benchmarks
-        if sale_price is not None and int(sale_price) >= 100000:
-            sp = int(sale_price)
-            yb = int(year_built) if (year_built is not None and int(year_built) >= 1700) else 0
-            er_sale = er if (er is not None and mv > 0) else None
-            boro_sales[(boro, ptype)].append((sp, yb, er_sale))
-            if nta:
-                nta_sales[(boro, nta, ptype)].append((sp, yb, er_sale))
+    # 4. sales_benchmarks: every arms-length sale of $100,000 or more. Package sales are
+    # left out: DOF repeats the full package price on each lot. A co-op row is one
+    # apartment, so a co-op building counts once per apartment sold.
+    for boro, ptype, sp, yb, er, mv, ct2020, raw_nta in cur.execute(
+        """
+        SELECT p.borough, p.property_type, s.sale_price, p.year_built, p.effective_rate,
+               p.market_value, p.ct2020, p.nta2020
+        FROM sales s JOIN properties p USING (bbl)
+        WHERE s.sale_price >= 100000 AND s.sale_arms_length = 1 AND s.sale_scope <> 'multi_lot'
+        """
+    ):
+        boro, ptype = int(boro), str(ptype or "unknown")
+        rec = (int(sp), int(yb) if yb is not None and int(yb) >= 1700 else 0,
+               float(er) if er is not None and mv else None)
+        boro_sales[(boro, ptype)].append(rec)
+        nta = resolve_nta(raw_nta, ct2020, crosswalk)
+        if nta:
+            nta_sales[(boro, nta, ptype)].append(rec)
 
     counts: dict[str, int] = {}
 
@@ -570,8 +581,8 @@ def build_housing_and_crossover_tables(
             SUM(COALESCE(w.litigations, 0)) AS total_hpd_litigations,
             SUM(CASE WHEN COALESCE(w.harassment_findings, 0) > 0 THEN 1 ELSE 0 END) AS buildings_with_harassment_finding,
             SUM(COALESCE(w.harassment_findings, 0)) AS total_harassment_findings
-        FROM properties p
-        JOIN wml w USING (bbl)
+        FROM buildings p
+        JOIN building_housing w USING (building_id)
         GROUP BY p.borough
         ORDER BY p.borough
         """
@@ -605,14 +616,17 @@ def build_housing_and_crossover_tables(
         bh_rows,
     )
 
-    # Single scan over properties JOIN wml for:
+    # Single scan over buildings JOIN building_housing for:
     # - violation_load_vs_tax_rate.csv
     # - nta_housing_and_tax.csv
     # - abated_high_violation_buildings.csv
     # - harassment_abated_buildings.csv
-    bin_counts: dict[str, list[int]] = {b: [0, 0, 0, 0] for b in OPEN_BC_BIN_ORDER}
-    bin_ers: dict[str, list[float]] = defaultdict(list)
-    bin_mtpus: dict[str, list[float]] = defaultdict(list)
+    # keyed (building size, exemption group, bin): [count, units, abated, abatement $, market value, net tax]
+    bin_counts: dict[tuple[str, str, str], list[int]] = {
+        (s, x, b): [0] * 6 for s in RENTAL_SIZES for x in EXEMPTION_GROUPS for b in OPEN_BC_BIN_ORDER
+    }
+    bin_ers: dict[tuple[str, str, str], list[float]] = defaultdict(list)
+    bin_mtpus: dict[tuple[str, str, str], list[float]] = defaultdict(list)
 
     nta_boro_counts: dict[str, dict[int, int]] = defaultdict(lambda: defaultdict(int))
     # [matched, c2_cnt, units, c2_mv, c2_nt, abated_cnt, ab_usd, open_bc, open_c, lit, harass]
@@ -642,12 +656,14 @@ def build_housing_and_crossover_tables(
             p.total_abatement_amount,
             p.ct2020,
             p.nta2020,
+            p.exempt_assessed,
+            p.has_421a,
             COALESCE(w.open_bc, 0),
             COALESCE(w.open_c, 0),
             COALESCE(w.litigations, 0),
             COALESCE(w.harassment_findings, 0)
-        FROM properties p
-        JOIN wml w USING (bbl)
+        FROM buildings p
+        JOIN building_housing w USING (building_id)
     """
 
     for (
@@ -669,6 +685,8 @@ def build_housing_and_crossover_tables(
         total_abatement_amount,
         ct2020,
         raw_nta,
+        exempt_assessed,
+        has_421a,
         open_bc,
         open_c,
         litigations,
@@ -690,19 +708,24 @@ def build_housing_and_crossover_tables(
         harass = int(harassment_findings)
         nta = resolve_nta(raw_nta, ct2020, crosswalk)
 
-        # Flagship "Pays Twice": Class 2 rental buildings
-        if tc == "2" and ptype == "rental":
-            b = classify_open_bc_bin(bc)
-            bs = bin_counts[b]
-            bs[0] += 1
-            bs[1] += units
-            if ab > 0:
-                bs[2] += 1
-                bs[3] += ab
-            if mv > 0:
-                bin_ers[b].append(er)
-            if mtpu is not None and mtpu > 0:
-                bin_mtpus[b].append(mtpu)
+        # Violation load vs tax rate, class 2 rental buildings
+        if tc.startswith("2") and ptype == "rental":
+            size = "large" if tc == "2" else "small"
+            group = "421a" if has_421a else ("other" if int(exempt_assessed or 0) > 0 else "none")
+            for x in ("all", group):
+                key = (size, x, classify_open_bc_bin(bc))
+                bs = bin_counts[key]
+                bs[0] += 1
+                bs[1] += units
+                if ab > 0:
+                    bs[2] += 1
+                    bs[3] += ab
+                bs[4] += mv
+                bs[5] += nt
+                if mv > 0:
+                    bin_ers[key].append(er)
+                if mtpu is not None and mtpu > 0:
+                    bin_mtpus[key].append(mtpu)
 
         # Neighborhood housing & tax join
         if nta:
@@ -761,29 +784,28 @@ def build_housing_and_crossover_tables(
 
     # 2. Write violation_load_vs_tax_rate.csv
     vl_rows = []
-    for b in OPEN_BC_BIN_ORDER:
-        b_cnt, u_tot, ab_cnt, ab_usd = bin_counts[b]
-        ers = bin_ers[b]
-        mtpus = bin_mtpus[b]
-        avg_er = (sum(ers) / len(ers)) if ers else None
-        med_er = median(ers)
-        avg_mtpu = (sum(mtpus) / len(mtpus)) if mtpus else None
+    for key, (b_cnt, u_tot, ab_cnt, ab_usd, mv_tot, nt_tot) in bin_counts.items():
+        ers, mtpus = bin_ers[key], bin_mtpus[key]
         vl_rows.append([
-            b,
+            *key,
             b_cnt,
             u_tot,
-            fmt_float(avg_er, 6),
-            fmt_float(med_er, 6),
-            fmt_float(avg_mtpu, 2),
+            fmt_float(nt_tot / mv_tot if mv_tot > 0 else None, 6),
+            fmt_float((sum(ers) / len(ers)) if ers else None, 6),
+            fmt_float(median(ers), 6),
+            fmt_float((sum(mtpus) / len(mtpus)) if mtpus else None, 2),
             ab_cnt,
             ab_usd,
         ])
     counts["violation_load_vs_tax_rate.csv"] = write_csv(
         out_dir / "crossover" / "violation_load_vs_tax_rate.csv",
         [
+            "building_size",
+            "exemption_group",
             "open_bc_bin",
             "building_count",
             "total_units",
+            "weighted_effective_rate",
             "avg_effective_rate",
             "median_effective_rate",
             "avg_monthly_tax_per_unit",
@@ -874,13 +896,11 @@ def build_housing_and_crossover_tables(
         "nta2020",
     ]
 
-    # 4. Write abated_high_violation_buildings.csv (all rows if < 250KB, else top 500)
+    # 4. Write abated_high_violation_buildings.csv
     abated_high_viol.sort(key=lambda item: (item[0], item[1]))
-    abated_path = out_dir / "crossover" / "abated_high_violation_buildings.csv"
-    n_written = write_csv(abated_path, bbl_headers, [r[2] for r in abated_high_viol])
-    if abated_path.stat().st_size >= 250 * 1024:
-        n_written = write_csv(abated_path, bbl_headers, [r[2] for r in abated_high_viol[:500]])
-    counts["abated_high_violation_buildings.csv"] = n_written
+    counts["abated_high_violation_buildings.csv"] = write_csv(
+        out_dir / "crossover" / "abated_high_violation_buildings.csv", bbl_headers, [r[2] for r in abated_high_viol]
+    )
 
     # 5. Write harassment_abated_buildings.csv
     harassment_abated.sort(key=lambda item: (item[0], item[1]))
@@ -920,7 +940,7 @@ def parse_args() -> argparse.Namespace:
         choices=("all", "tax", "housing"),
         default="all",
         help="tax: tax_and_budget + sales_benchmarks tables only (needs properties, census_tracts); "
-        "housing: housing + crossover tables only (also needs wml); all: both (default).",
+        "housing: housing + crossover tables only (needs the combined database); all: both (default).",
     )
     return parser.parse_args()
 
@@ -945,7 +965,7 @@ def main() -> None:
                 "SELECT name FROM sqlite_master WHERE type IN ('table', 'view')"
             )
         }
-        required = {"properties", "census_tracts"}
+        required = {"properties", "census_tracts", "sales"}
         missing = required - tables
         if missing:
             raise RuntimeError(
@@ -957,9 +977,9 @@ def main() -> None:
         if args.only != "housing":
             counts.update(build_tax_and_sales_tables(conn, args.out_dir, crosswalk, nta_demo))
         if args.only != "tax":
-            if "wml" not in tables:
+            if not {"buildings", "building_housing"} <= tables:
                 raise RuntimeError(
-                    f"SQLite database {sqlite_path} has no `wml` table, so housing and crossover "
+                    f"SQLite database {sqlite_path} has no `buildings` table (run `make combined`), so housing and crossover "
                     "tables cannot be built. Pass --only tax to build the tax and sales tables "
                     "from module3.sqlite, or --sqlite combined.sqlite for everything."
                 )

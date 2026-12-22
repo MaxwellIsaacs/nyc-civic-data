@@ -22,10 +22,16 @@ SKIP_NAMES = {".gitkeep", ".gitignore"}
 # Free-text caveats attached to catalog entries, keyed by repo-relative path.
 HOUSING_NOTE = (
     "Tax columns come from the FY2026 parcel database (module3.sqlite). Housing counts (violations, "
-    "litigations, harassment findings) are a one-time Aug 2026 snapshot joined by BBL "
-    "(etl/crossover/build_combined.py). Harassment counts are actual findings only (corrected). Class 2 abatement counts omit SCRIE/DRIE. See README caveats."
+    "litigations, harassment findings) are a one-time Aug 2026 snapshot joined per building, with all lots "
+    "of a condo counted as one building (etl/crossover/build_combined.py). Harassment counts are actual findings only (corrected). Class 2 abatement counts omit SCRIE/DRIE. See README caveats."
+)
+SALES_NOTE = (
+    "Arms-length DOF rolling sales of $100,000 or more. Package sales are excluded because DOF repeats the full "
+    "price on every lot. Co-op rows are apartment sales; every other row is a lot sale."
 )
 NOTES = {
+    **{f"datasets/sales_benchmarks/{p}": SALES_NOTE
+       for p in ("borough_property_type_sales.csv", "nta_recent_sales_summary.csv")},
     **{
         f"datasets/{p}": HOUSING_NOTE
         for p in (
