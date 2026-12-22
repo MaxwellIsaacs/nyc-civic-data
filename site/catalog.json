@@ -4,8 +4,8 @@
   "lfs": {
     "module3.sqlite": {
       "parcels": 1145314,
-      "bytes": 333037568,
-      "sha256": "e2e2450eb88e7d99c158f565d23961f4409ea7536d333c8573ff34670b61646c",
+      "bytes": 377102336,
+      "sha256": "5816509f04f38815a438f73d5b2ef6b15406cfa1de3eb48d76c68c364fe38485",
       "note": "Git LFS, run `git lfs pull`. FY2026 final assessment roll (8y4t-faws year 2026, period 3) taxed at FY2026 class rates net of exemptions and abatements; billable AV equals DOF's FY2026 Table 4 by class. Contains DOF's public owner column; `make public-db` writes an owner-free copy."
     }
   },
@@ -20,10 +20,10 @@
     {
       "path": "datasets/crossover/abated_high_violation_buildings.csv",
       "domain": "crossover",
-      "bytes": 195649,
-      "sha256": "54d3b740765368473325f533d5b0d3f7da04e30fd85accf284810c6b70f6129c",
+      "bytes": 228047,
+      "sha256": "e93b740382e16b05d7d9dae770f8d23d1bbbe9c6d2740c1fd6becb28cffb8b5d",
       "license": "CC0-1.0",
-      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Housing counts (violations, litigations, harassment findings) are a one-time Aug 2026 snapshot joined by BBL (etl/crossover/build_combined.py). Harassment counts are actual findings only (corrected). Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
+      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Housing counts (violations, litigations, harassment findings) are a one-time Aug 2026 snapshot joined per building, with all lots of a condo counted as one building (etl/crossover/build_combined.py). Harassment counts are actual findings only (corrected). Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
       "columns": [
         "bbl",
         "full_address",
@@ -46,15 +46,15 @@
         "harassment_findings",
         "nta2020"
       ],
-      "rows": 1698
+      "rows": 1981
     },
     {
       "path": "datasets/crossover/harassment_abated_buildings.csv",
       "domain": "crossover",
-      "bytes": 1615,
-      "sha256": "d0da9c38e9de0003df544b2e1e838d9c2cfd1531adfc3b00480bf73ad0f0ff76",
+      "bytes": 2077,
+      "sha256": "bdd5b047d501ae5ed078e851c12eac244c72890586e8c4b289b85e140c4b8bad",
       "license": "CC0-1.0",
-      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Housing counts (violations, litigations, harassment findings) are a one-time Aug 2026 snapshot joined by BBL (etl/crossover/build_combined.py). Harassment counts are actual findings only (corrected). Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
+      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Housing counts (violations, litigations, harassment findings) are a one-time Aug 2026 snapshot joined per building, with all lots of a condo counted as one building (etl/crossover/build_combined.py). Harassment counts are actual findings only (corrected). Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
       "columns": [
         "bbl",
         "full_address",
@@ -77,15 +77,15 @@
         "harassment_findings",
         "nta2020"
       ],
-      "rows": 12
+      "rows": 16
     },
     {
       "path": "datasets/crossover/nta_housing_and_tax.csv",
       "domain": "crossover",
-      "bytes": 26353,
-      "sha256": "9d0b1ca942a7b361c02a1f5ea75183093100fc17b5370c6a3afc548f2968982c",
+      "bytes": 26212,
+      "sha256": "e5dacd1dc897c8844cb97e37395b6519097e659a01e34e25ec0614d8ccffd8ef",
       "license": "CC0-1.0",
-      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Housing counts (violations, litigations, harassment findings) are a one-time Aug 2026 snapshot joined by BBL (etl/crossover/build_combined.py). Harassment counts are actual findings only (corrected). Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
+      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Housing counts (violations, litigations, harassment findings) are a one-time Aug 2026 snapshot joined per building, with all lots of a condo counted as one building (etl/crossover/build_combined.py). Harassment counts are actual findings only (corrected). Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
       "columns": [
         "nta2020",
         "borough",
@@ -111,29 +111,32 @@
     {
       "path": "datasets/crossover/violation_load_vs_tax_rate.csv",
       "domain": "crossover",
-      "bytes": 467,
-      "sha256": "a6d1b478d3a85be213a66a9b3ae524de47102714b86084c85203dd76ce56f3e7",
+      "bytes": 3530,
+      "sha256": "55e6fd8fdd92962603924049e6e8fa2b3c6126a919e19fc9cad918bac49bd82c",
       "license": "CC0-1.0",
-      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Housing counts (violations, litigations, harassment findings) are a one-time Aug 2026 snapshot joined by BBL (etl/crossover/build_combined.py). Harassment counts are actual findings only (corrected). Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
+      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Housing counts (violations, litigations, harassment findings) are a one-time Aug 2026 snapshot joined per building, with all lots of a condo counted as one building (etl/crossover/build_combined.py). Harassment counts are actual findings only (corrected). Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
       "columns": [
+        "building_size",
+        "exemption_group",
         "open_bc_bin",
         "building_count",
         "total_units",
+        "weighted_effective_rate",
         "avg_effective_rate",
         "median_effective_rate",
         "avg_monthly_tax_per_unit",
         "abated_building_count",
         "total_abatement_usd"
       ],
-      "rows": 6
+      "rows": 48
     },
     {
       "path": "datasets/housing/borough_housing_summary.csv",
       "domain": "housing",
       "bytes": 472,
-      "sha256": "bc0b019d3cd4392dccc71d1b07efb1c6a110f8169804e0903995a66b058995dc",
+      "sha256": "a2ff3d75f4cf33a6c20cfd4c9f297e0064b535d84d4600082ea9b7f09c9f251c",
       "license": "CC0-1.0",
-      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Housing counts (violations, litigations, harassment findings) are a one-time Aug 2026 snapshot joined by BBL (etl/crossover/build_combined.py). Harassment counts are actual findings only (corrected). Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
+      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Housing counts (violations, litigations, harassment findings) are a one-time Aug 2026 snapshot joined per building, with all lots of a condo counted as one building (etl/crossover/build_combined.py). Harassment counts are actual findings only (corrected). Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
       "columns": [
         "borough",
         "borough_name",
@@ -151,9 +154,10 @@
     {
       "path": "datasets/sales_benchmarks/borough_property_type_sales.csv",
       "domain": "sales_benchmarks",
-      "bytes": 1824,
-      "sha256": "44e0e922cbc5f4c93a75a05b3e77c2ba7a448accc72b1d0d26988a54a87d632f",
+      "bytes": 1823,
+      "sha256": "b84437cbfe6882993dd310caa2f2aafc6ec14b6b38feac294086541875d131b7",
       "license": "CC0-1.0",
+      "note": "Arms-length DOF rolling sales of $100,000 or more. Package sales are excluded because DOF repeats the full price on every lot. Co-op rows are apartment sales; every other row is a lot sale.",
       "columns": [
         "borough",
         "borough_name",
@@ -171,9 +175,10 @@
     {
       "path": "datasets/sales_benchmarks/nta_recent_sales_summary.csv",
       "domain": "sales_benchmarks",
-      "bytes": 59766,
-      "sha256": "eeefde3362e0924b142535019a3e40dd10ba68395cec90540854c77435574fd3",
+      "bytes": 58631,
+      "sha256": "a27fbb997d435614a02ee97d73f509765cf0a4698eeab9dcc4a3f8eb13d4879f",
       "license": "CC0-1.0",
+      "note": "Arms-length DOF rolling sales of $100,000 or more. Package sales are excluded because DOF repeats the full price on every lot. Co-op rows are apartment sales; every other row is a lot sale.",
       "columns": [
         "borough",
         "borough_name",
@@ -187,7 +192,7 @@
         "median_year_built",
         "median_effective_rate"
       ],
-      "rows": 759
+      "rows": 748
     },
     {
       "path": "datasets/tax_and_budget/albany_drain.json",
@@ -209,8 +214,8 @@
     {
       "path": "datasets/tax_and_budget/borough_property_summary.csv",
       "domain": "tax_and_budget",
-      "bytes": 2875,
-      "sha256": "ce5539a2ac1eb1a9514f65ef08df52dc380e649cfcdd860cd2df01cda8ad3c48",
+      "bytes": 2890,
+      "sha256": "c7919091f87637a58b37649515bdc2e8794992c4cfd4ec71d3813e19248f801f",
       "license": "CC0-1.0",
       "columns": [
         "borough",
@@ -230,8 +235,8 @@
     {
       "path": "datasets/tax_and_budget/condo_index.json",
       "domain": "tax_and_budget",
-      "bytes": 127737,
-      "sha256": "ba734923c7995ed07a3c22f4330e5cc39e07a8c935af25693f7a3296bc7b4a77",
+      "bytes": 157113,
+      "sha256": "17703a8fa3ef5c9a43ae8162f668bcec3cdea609bf818d2d6217ee1943d53ce9",
       "license": "CC0-1.0",
       "top_level": [
         "buildings",
@@ -244,8 +249,8 @@
     {
       "path": "datasets/tax_and_budget/lottery_pairs.json",
       "domain": "tax_and_budget",
-      "bytes": 38607,
-      "sha256": "969426820936536c32dc7f3eb4d9e80f1b51f8528402f2c1ca3fc8978dd2aaff",
+      "bytes": 39898,
+      "sha256": "691f3ca7145260de7c8db55e009191696e6e3f4c5db40ff33c3484f62a75021d",
       "license": "CC0-1.0",
       "top_level": "array[51]"
     },
@@ -253,7 +258,7 @@
       "path": "datasets/tax_and_budget/nta_tax_burden.csv",
       "domain": "tax_and_budget",
       "bytes": 21180,
-      "sha256": "e33c36728ac5b25a6c9788d508953cb5c4ff03ab680fd7bf120b2e8dc4148094",
+      "sha256": "be996601632d6eef1b14237c18a07d03321a7e65215ef28e5d76ddfdc396a478",
       "license": "CC0-1.0",
       "columns": [
         "nta2020",
@@ -274,16 +279,16 @@
     {
       "path": "datasets/tax_and_budget/replay_stats.json",
       "domain": "tax_and_budget",
-      "bytes": 854,
-      "sha256": "7b11799dbf29dd46ef2eab9210adcd8da735422e9807442140a1b30de207a48c",
+      "bytes": 1000,
+      "sha256": "5a29be2372eada82abbec3fce97f1a12a6fedd4a0b6be2f9f0e07d80e8f1506d",
       "license": "CC0-1.0",
       "top_level": "array[4]"
     },
     {
       "path": "datasets/tax_and_budget/tax_class_summary.csv",
       "domain": "tax_and_budget",
-      "bytes": 1233,
-      "sha256": "2fe4d1f1254d7c3883209d7ab5f5827dec8ee4e1aeb5695772da82fcb67f1a56",
+      "bytes": 1239,
+      "sha256": "c72a7a1b12a659b691a079df5858784e5c875e2fea0488abb18a4879fa2204c7",
       "license": "CC0-1.0",
       "columns": [
         "taxclass",

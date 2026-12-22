@@ -2,6 +2,27 @@
 
 Dataset vintage and code share one version. Versions follow PEP 440 (`0.1.0rc1` is the v0.1.0 release candidate).
 
+## 0.1.0rc2 (2026-12-22, release candidate)
+
+Corrections to the FY2026 release. Tax figures per parcel are unchanged.
+
+### Corrected
+- **Violations and tax rate.** The finding that effective rates rise with violations is withdrawn. It came from 421-a exemptions. Among large rentals without exemptions the rate is 5.1% in every bin. `violation_load_vs_tax_rate.csv` now has rows by building size and exemption group (6 rows to 48), adds small rentals (2a to 2c) and `weighted_effective_rate`.
+- **Condo violations.** HPD files them under billing lots that the roll does not carry, so every condo showed zero. 54,324 open class B/C violations are restored. Housing and crossover files now count buildings, with each condo as one, so `matched_buildings` falls (Manhattan 143,396 to 37,658).
+- **`replay_stats.json`.** "Class 2 buildings (4.19%), 5.4x" was a median over mostly single condo apartments, and the rentals vs condos claim did not hold on DOF market values. Both are replaced with figures that state their basis.
+- **`condo_index.json`.** Units were tax lots, now apartments, so `per_unit_subsidy` changes. Buildings need 10 apartments on their own lots, which drops rental towers and offices held as condos. Headline total $194.5M to $174.2M.
+- **Sales benchmarks.** Arms-length sales only, package sales excluded, and every co-op apartment sale counted instead of one per building.
+- `has_421a` was 0 on every row; it now marks 52,278 lots. `nta2020` was empty on every row; it is now filled for 99.4%.
+- Condos with several billing lots take their location from the lot on their own block (7,836 parcels change tract). Placeholder ZIPs (`0`, `12345`) are empty.
+
+### Added
+- `properties`: `gross_tax`, `exempt_assessed`, `exemption_codes`, `exemption_421a_value`, `abatement_types`, `sale_lot_count`, `sale_scope`, `sale_arms_length`, `community_district`, `council_district`, `zoning_district`. Condo apartment lots have `units_resolved = 1`.
+- Tables `sales`, `condo_billing_lots` and `build_info`.
+- The pipeline can build FY2027, and `make refresh` warns when a newer final roll is out.
+
+### Changed
+- `sale_date` is `YYYY-MM-DD` without a time.
+
 ## 0.1.0rc1 (2026-12-11, release candidate)
 
 First tagged release. Nothing is pushed or tagged yet; see `RELEASE_CHECKLIST.md`.

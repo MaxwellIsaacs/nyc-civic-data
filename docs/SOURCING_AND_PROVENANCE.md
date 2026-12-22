@@ -100,9 +100,9 @@ In DOF's `8y4t-faws` roll, `txbtot` is taxable assessed value *before* exemption
 
 New York tax law draws a strict statutory boundary between an **exemption** (which reduces `taxable_assessed` value before the class tax rate is applied) and an **abatement** (a direct dollar credit subtracted from `gross_tax` at the bottom of the bill).
 
-- **421-a is an exemption, not an abatement.** Its dollar subsidy already appears inside the gap between `assessed_value` and `taxable_assessed` (sourced from DOF Exemption Detail `muvi-b6kx` and DOF's 421-a benefit lists, flagged by `has_421a = 1`). It does **not** appear as an abatement credit in `total_abatement_amount` unless the parcel also carries a separate abatement code.
+- **421-a is an exemption, not an abatement.** Its dollar subsidy already appears inside the gap between `assessed_value` and `taxable_assessed` (sourced from DOF Exemption Detail `muvi-b6kx`, flagged by `has_421a = 1` from the codes in `EXEMPTION_CODES_421A`). It does **not** appear as an abatement credit in `total_abatement_amount` unless the parcel also carries a separate abatement code.
 - **J-51 spans both.** Historically, J-51 granted both an assessed-value exemption (on rehabilitation value increases) and an annual tax-bill abatement credit; the reformed J-51 R program (`RPTL § 467-m`) operates through DOF exemption case rolls (`muvi-b6kx`).
-- **Deduplication rule:** In `rgyu-ii48` (Abatement Detail), `tccode` is free-form text (`"421"` substring or `"J51"` prefix). In `muvi-b6kx` (Exemption Detail), rows repeat across roll years and periods; filter to the same `year`/`period` as the PVAD roll. Abatement Detail is one snapshot per quarter keyed by `taxyr` (fiscal year) and `period` (`1Q`-`4Q`); the newest extract is already the next fiscal year, so pin `taxyr` (the pipeline uses `taxyr='2026' AND period='4Q'`).
+- **Deduplication rule:** In `rgyu-ii48` (Abatement Detail), `tccode` is free-form text (`"J51"` prefix; no 421-a code ever appears there). In `muvi-b6kx` (Exemption Detail), rows repeat across roll years and periods; filter to the same `year`/`period` as the PVAD roll. Abatement Detail is one snapshot per quarter keyed by `taxyr` (fiscal year) and `period` (`1Q`-`4Q`); the newest extract is already the next fiscal year, so pin `taxyr` (the pipeline uses `taxyr='2026' AND period='4Q'`).
 
 ### 4. Richmond County (Staten Island) Is Excluded from ACRIS
 
@@ -137,6 +137,7 @@ Socrata SODA v2 endpoints exhibit three operational hazards on multi-million-row
 NYC DOF assesses individual condominium apartments on unit lots (`lot >= 1001`, building class `R1`-`R9` / `RB`-`RZ`), while DCP PLUTO and HPD often record the physical building footprint on a single condominium **billing BBL** (`lot` between `7501` and `7599`).
 
 - Joining unit-level DOF tax bills (`8y4t-faws`) directly to lot-level PLUTO (`64uk-42ks`) on `bbl` drops latitude, longitude, census tract (`ct2020`), and `nta2020` for hundreds of thousands of condo units unless you backfill geography via `condo_no` or block-level condo billing lot mapping (`is_condo_unit_lot` in `pkg/nyc_civic/bbl.py`).
+- HPD violations and litigation for a condo also sit on the billing lot. A plain BBL join does not fail, it reports zero violations for every condo. `module3.sqlite` ships the bridge as `condo_billing_lots`; PLUTO condo numbers repeat across boroughs, so prefix the borough digit.
 
 ### 9. 311 Unnormalized BBLs and Multi-Call Inflation (`erm2-nwe9`)
 

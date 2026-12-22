@@ -5,9 +5,9 @@
     "source_url": null
   },
   {
-    "stat": "Renters indirectly pay property tax through their rent \u2014 and their buildings are taxed at higher effective rates than luxury condos.",
-    "source": "whopaystaxes.nyc analysis of DOF assessment roll",
-    "source_url": "/lookup"
+    "stat": "Measured against recent sale prices, larger rental buildings pay about 3.0% a year in property tax. Condos pay about 1.0%.",
+    "source": "DOF FY2026 assessment roll and DOF rolling sales, median of arms-length single-lot sales, tax class 2",
+    "source_url": null
   },
   {
     "stat": "NYC collects $36.3 billion in property taxes annually \u2014 more than any other US city.",
@@ -15,8 +15,8 @@
     "source_url": null
   },
   {
-    "stat": "The median effective tax rate for Class 2 buildings (4.19%) is 5.4x higher than for Class 1 homes (0.77%).",
-    "source": "DOF FY2026 assessment roll analysis",
+    "stat": "Apartment buildings, co-ops and condos (tax class 2) pay 3.56% of their official market value in property tax. One- to three-family homes (class 1) pay 0.68%, a gap of 5.3x.",
+    "source": "DOF FY2026 assessment roll, total tax over total market value of taxable property",
     "source_url": null
   }
 ]

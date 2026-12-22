@@ -46,10 +46,30 @@ def test_crossover_tax_columns_come_from_parcel_db():
         with open(ROOT / "datasets/crossover" / name, newline="") as f:
             rows = list(csv.DictReader(f))
         for r in rows[::10]:
+            # A condo row is the whole building, keyed by its billing lot
+            where = ("condo_no = (SELECT condo_no FROM condo_billing_lots WHERE billing_bbl=?)"
+                     if r["property_type"] == "condo" else "bbl=?")
             nt, mv, ab = conn.execute(
-                "SELECT net_tax, market_value, total_abatement_amount FROM properties WHERE bbl=?", (r["bbl"],)
+                f"SELECT SUM(net_tax), SUM(market_value), SUM(total_abatement_amount) FROM properties WHERE {where}", (r["bbl"],)
             ).fetchone()
             assert (int(r["net_tax"]), int(r["market_value"]), int(r["total_abatement_amount"])) == (nt, mv, ab), r["bbl"]
+
+
+def test_condo_violations_are_counted():
+    """HPD files condo violations on billing lots. A BBL-only join published zero for every condo."""
+    with open(ROOT / "datasets/crossover/abated_high_violation_buildings.csv", newline="") as f:
+        assert sum(r["property_type"] == "condo" for r in csv.DictReader(f)) > 50
+
+
+def test_violation_table_is_split_by_exemption():
+    with open(ROOT / "datasets/crossover/violation_load_vs_tax_rate.csv", newline="") as f:
+        rows = list(csv.DictReader(f))
+    count = {}
+    for r in rows:
+        key = (r["building_size"], r["exemption_group"])
+        count[key] = count.get(key, 0) + int(r["building_count"])
+    for size in ("large", "small"):
+        assert count[size, "all"] == count[size, "none"] + count[size, "421a"] + count[size, "other"] > 10_000
 
 
 def test_housing_summary_within_parcel_count():
