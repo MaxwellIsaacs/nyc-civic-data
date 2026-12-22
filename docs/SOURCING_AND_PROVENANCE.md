@@ -68,7 +68,8 @@ For any NYC Open Data Socrata 4x4 identifier below, fetch live JSON rows at `htt
 | --- | --- | --- | --- | --- | --- |
 | `census_acs5` | American Community Survey 5-Year Estimates (`B19013`, `B03002`, `B25064`, `B25003`) | US Census Bureau | `api.census.gov/data/2023/acs/acs5` | Annual | `ct2020` (`11`-digit GEOID) |
 | `census_geocoder` | US Census Public Address Batch Geocoder | US Census Bureau | `geocoding.geo.census.gov/geocoder/` | On-demand | Street address + ZIP |
-| `dcwp_vita_sites` | NYC Free Tax Prep (VITA) Sites | NYC DCWP | Socrata `5kqf-fg3n` / Data.gov `nyc-free-tax-prep-sites` | Frozen: rows last updated 2019-07-24 (2019 season) | `site_name`, `zip` |
+| `dof_property_charges` | DOF: Property Charges Balance (used only to check computed tax) | NYC DOF | Socrata `scjx-j6np` | Quarterly extracts, stacked: filter on `extractdt` | `parid` (BBL) |
+| `dcwp_vita_sites` | NYC Free Tax Prep (VITA) Sites | NYC DCWP | Socrata `5kqf-fg3n` / Data.gov `nyc-free-tax-prep-sites` | Frozen: rows last updated 2019-07-24 (2019 season). Archived in `archive/tax_prep_2019/` | `site_name`, `zip` |
 | `irs_form_13614c` | IRS Form 13614-C Intake/Interview & Quality Review Sheet | Internal Revenue Service | Official 6-page AcroForm PDF (`377` named fields) | Annual | AcroForm XFA/field path |
 | `nys_openleg_v3` | Consolidated Laws of New York (`RPTL`, `TAX`, `MDL`, `RPAPL`, `PHF`) | NYS Senate | `legislation.nysenate.gov/api/3/laws/{LAW_ID}` | Continuous | Canonical `STATUTE_CITE` |
 | `mta_gtfs_rt` | LIRR & Metro-North Keyless GTFS-Realtime Feeds | MTA | `api-endpoint.mta.info/Dataservice/mtagtfsfeeds/lirr%2Fgtfs-lirr` & `mnr%2Fgtfs-mnr` | Real-time (15-30s) | `trip_id`, `stop_id`, ext `1005` |

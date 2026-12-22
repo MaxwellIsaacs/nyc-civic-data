@@ -15,7 +15,7 @@
     "billable_av_tolerance": 0.005,
     "parcel_count_range": [1000000, 1300000],
     "parcel_count_max_drift_vs_last_run": 0.03,
-    "min_housing_match_share": 0.85
+    "min_housing_match_share": 0.99
   },
   "note": "Update this file when etl/tax_roll/pipeline/config.py moves to a new fiscal year; etl/refresh.py refuses to validate a roll against a different year's figures."
 }

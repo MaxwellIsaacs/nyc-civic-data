@@ -20,10 +20,10 @@
     {
       "path": "datasets/crossover/abated_high_violation_buildings.csv",
       "domain": "crossover",
-      "bytes": 228047,
-      "sha256": "e93b740382e16b05d7d9dae770f8d23d1bbbe9c6d2740c1fd6becb28cffb8b5d",
+      "bytes": 236683,
+      "sha256": "8bc91bd59a6cc8bdab8a3251ae3d7b3d73f82dd89a3aef7988d31ad9cbaab064",
       "license": "CC0-1.0",
-      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Housing counts (violations, litigations, harassment findings) are a one-time Aug 2026 snapshot joined per building, with all lots of a condo counted as one building (etl/crossover/build_combined.py). Harassment counts are actual findings only (corrected). Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
+      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Violations, litigations and harassment findings are counted from HPD's NYC Open Data feeds (wvxf-dwi5 and 59kj-x8nc, dates in etl/crossover/hpd_counts.json) and joined per building, with all lots of a condo counted as one building. Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
       "columns": [
         "bbl",
         "full_address",
@@ -46,15 +46,15 @@
         "harassment_findings",
         "nta2020"
       ],
-      "rows": 1981
+      "rows": 2056
     },
     {
       "path": "datasets/crossover/harassment_abated_buildings.csv",
       "domain": "crossover",
-      "bytes": 2077,
-      "sha256": "bdd5b047d501ae5ed078e851c12eac244c72890586e8c4b289b85e140c4b8bad",
+      "bytes": 2079,
+      "sha256": "2b51c11c0801446ff215b3ee862b672a5355d8dbc071370561ee5f7a6450ac30",
       "license": "CC0-1.0",
-      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Housing counts (violations, litigations, harassment findings) are a one-time Aug 2026 snapshot joined per building, with all lots of a condo counted as one building (etl/crossover/build_combined.py). Harassment counts are actual findings only (corrected). Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
+      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Violations, litigations and harassment findings are counted from HPD's NYC Open Data feeds (wvxf-dwi5 and 59kj-x8nc, dates in etl/crossover/hpd_counts.json) and joined per building, with all lots of a condo counted as one building. Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
       "columns": [
         "bbl",
         "full_address",
@@ -82,15 +82,15 @@
     {
       "path": "datasets/crossover/nta_housing_and_tax.csv",
       "domain": "crossover",
-      "bytes": 26212,
-      "sha256": "e5dacd1dc897c8844cb97e37395b6519097e659a01e34e25ec0614d8ccffd8ef",
+      "bytes": 26364,
+      "sha256": "83ad1ebcce20b0a5d2a17099cfe6af3b5f212d7a7696fd72b1d6e039d386a009",
       "license": "CC0-1.0",
-      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Housing counts (violations, litigations, harassment findings) are a one-time Aug 2026 snapshot joined per building, with all lots of a condo counted as one building (etl/crossover/build_combined.py). Harassment counts are actual findings only (corrected). Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
+      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Violations, litigations and harassment findings are counted from HPD's NYC Open Data feeds (wvxf-dwi5 and 59kj-x8nc, dates in etl/crossover/hpd_counts.json) and joined per building, with all lots of a condo counted as one building. Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
       "columns": [
         "nta2020",
         "borough",
         "borough_name",
-        "matched_buildings",
+        "buildings",
         "class2_buildings",
         "total_units",
         "class2_median_eff_rate",
@@ -111,10 +111,10 @@
     {
       "path": "datasets/crossover/violation_load_vs_tax_rate.csv",
       "domain": "crossover",
-      "bytes": 3530,
-      "sha256": "55e6fd8fdd92962603924049e6e8fa2b3c6126a919e19fc9cad918bac49bd82c",
+      "bytes": 3525,
+      "sha256": "adbdbb7c0c66a95617c6ae9c6152331c9dcd73ae08ce9aefb9906688793003ba",
       "license": "CC0-1.0",
-      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Housing counts (violations, litigations, harassment findings) are a one-time Aug 2026 snapshot joined per building, with all lots of a condo counted as one building (etl/crossover/build_combined.py). Harassment counts are actual findings only (corrected). Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
+      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Violations, litigations and harassment findings are counted from HPD's NYC Open Data feeds (wvxf-dwi5 and 59kj-x8nc, dates in etl/crossover/hpd_counts.json) and joined per building, with all lots of a condo counted as one building. Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
       "columns": [
         "building_size",
         "exemption_group",
@@ -133,14 +133,14 @@
     {
       "path": "datasets/housing/borough_housing_summary.csv",
       "domain": "housing",
-      "bytes": 472,
-      "sha256": "a2ff3d75f4cf33a6c20cfd4c9f297e0064b535d84d4600082ea9b7f09c9f251c",
+      "bytes": 466,
+      "sha256": "53c449c76ff0e1363d06d94077daf439da9b83a72e726dea011105cbcc637574",
       "license": "CC0-1.0",
-      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Housing counts (violations, litigations, harassment findings) are a one-time Aug 2026 snapshot joined per building, with all lots of a condo counted as one building (etl/crossover/build_combined.py). Harassment counts are actual findings only (corrected). Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
+      "note": "Tax columns come from the FY2026 parcel database (module3.sqlite). Violations, litigations and harassment findings are counted from HPD's NYC Open Data feeds (wvxf-dwi5 and 59kj-x8nc, dates in etl/crossover/hpd_counts.json) and joined per building, with all lots of a condo counted as one building. Class 2 abatement counts omit SCRIE/DRIE. See README caveats.",
       "columns": [
         "borough",
         "borough_name",
-        "matched_buildings",
+        "buildings",
         "buildings_with_open_bc",
         "total_open_bc",
         "total_open_c",
@@ -210,6 +210,22 @@
         "source_url",
         "state_expenditure_in_nyc"
       ]
+    },
+    {
+      "path": "datasets/tax_and_budget/bill_check.csv",
+      "domain": "tax_and_budget",
+      "bytes": 867,
+      "sha256": "0825c1caceab0e28605da645fe8be938738beac4cfea9e798fdecefef1f257a8",
+      "license": "CC0-1.0",
+      "note": "Computed net tax compared with the FY2026 charges DOF posted per lot (scjx-j6np), by tax class and outcome. Written by etl/tax_roll/check_bills.py.",
+      "columns": [
+        "taxclass",
+        "outcome",
+        "lots",
+        "computed_tax",
+        "billed_tax"
+      ],
+      "rows": 24
     },
     {
       "path": "datasets/tax_and_budget/borough_property_summary.csv",
@@ -315,49 +331,6 @@
         "meta",
         "resources"
       ]
-    },
-    {
-      "path": "datasets/tax_prep_and_aid/vita_sites.csv",
-      "domain": "tax_prep_and_aid",
-      "bytes": 65806,
-      "sha256": "dcc1505452334f6d0c62511b835c9374776aaac46450aed1944060c0e08dd264",
-      "license": "CC0-1.0",
-      "note": "Historical: NYC Open Data 5kqf-fg3n, rows last updated 2019-07-24 (2019 filing season). Confirm hours and status with providers.",
-      "columns": [
-        "site_key",
-        "status",
-        "provider",
-        "site_name",
-        "address",
-        "borough",
-        "zip",
-        "phone",
-        "website",
-        "income_limit",
-        "languages",
-        "itin",
-        "self_employed",
-        "amended_return",
-        "prior_year",
-        "aarp",
-        "appointment_or_walk_in",
-        "open_date",
-        "close_date",
-        "bbl",
-        "nta",
-        "latitude",
-        "longitude"
-      ],
-      "rows": 184
-    },
-    {
-      "path": "datasets/tax_prep_and_aid/vita_sites.json",
-      "domain": "tax_prep_and_aid",
-      "bytes": 138873,
-      "sha256": "29c0d41ddf6ba30a9124584cce4d4af6586acd3d3893beae18fb463997489b62",
-      "license": "CC0-1.0",
-      "note": "Historical: NYC Open Data 5kqf-fg3n, rows last updated 2019-07-24 (2019 filing season). Confirm hours and status with providers.",
-      "top_level": "array[184]"
     }
   ]
 }

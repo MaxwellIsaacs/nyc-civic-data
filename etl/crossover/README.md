@@ -17,19 +17,24 @@ Rules the script enforces:
 - Housing and crossover files count buildings. All lots of a condo are one building.
 - `ct2020_neighborhood_crosswalk.csv` maps census tracts to NTA names.
 
-Known gap: `wml.heat_complaints` is zero on every row of the combined database (the 311 join behind it matched nothing), so heat complaint columns are not produced. Add them back once that join is fixed.
+Heat complaints are not included. They are in a separate 311 feed that this join does not read.
 
 ## Building the combined database
 
 ```bash
-make combined TAX_DB=module3.sqlite HOUSING_DB=/path/to/combined.sqlite COMBINED_DB=work/combined.sqlite
-# or: python3 -I etl/crossover/build_combined.py --tax-db ... --housing-db ... --out ...
+make hpd-counts   # optional: newer counts from NYC Open Data (fetch_hpd.py)
+make combined TAX_DB=module3.sqlite COMBINED_DB=work/combined.sqlite
+NYC_COMBINED_SQLITE=work/combined.sqlite make subsets
 ```
 
-`build_combined.py` copies the parcel database and matches the `wml` housing table to it. A housing row matches a lot by BBL, or a condo through its billing lot (`condo_billing_lots`). It then writes `buildings` (one row per lot, or per condo) and `building_housing` (housing counts per building), which the extracts read. Only housing facts are kept (open class B/C violations, all violations, HPD litigations, harassment findings, ACRIS mortgage fields). Every tax figure in the outputs therefore comes from the current `properties` table, never from the old roll copy. It also writes a `combined_provenance` table with the tax DB sha256, the housing snapshot date and the join counts.
+`fetch_hpd.py` asks NYC Open Data for counts per lot from HPD's violations (`wvxf-dwi5`) and litigation (`59kj-x8nc`) feeds. It writes `hpd_counts.csv.gz` and `hpd_counts.json`, which holds the feed dates and totals. It stops if the counts do not add up to the size of the feed.
 
-Housing snapshot: **Aug 2026**. The source `wml` table is a one-time export from the wpt-wml-maps join and is not refreshed by this repo (see the refresh notes in the top-level README for the optional export path). `wml.heat_complaints` and `wml.complaints_311` are zero on every source row (the 311 join matched nothing), so they are dropped and heat complaint columns are not produced.
+`build_combined.py` copies the parcel database and matches those counts to it:
 
-Harassment: the source `wml.harassment_findings` counted "No Harassment" outcomes too. `build_combined.py` replaces it with `harassment_findings.csv` (actual findings, exported by `export_rml.py` through `bx`, read-only). Use `--no-harassment-fix` to see the raw column.
+1. by HPD's own borough, block and lot,
+2. for condos, through the billing lot (`condo_billing_lots`), because HPD files condo violations there and the roll has only unit lots,
+3. by the feed's geocoded BBL, when HPD's lot is not on the roll.
 
-Join against the FY2026 parcel DB (1,145,314 parcels): 947,363 source wml rows; 899,709 matched, 8,793 of them through a condo billing lot (54,324 open class B/C violations); 47,654 have no building on the FY2026 roll (8,306 open violations; 2 have a malformed blank-padded BBL).
+It writes `buildings` (one row per lot, or per condo) and `building_housing` (counts per building, with zeros for buildings that have homes and no HPD record). `combined_provenance` holds the hashes, feed dates and join counts.
+
+With the feeds of December 2026, 1,998,468 of 1,999,520 open class B/C violations match a building, 58,551 of them through a condo billing lot. All 339 harassment findings match.

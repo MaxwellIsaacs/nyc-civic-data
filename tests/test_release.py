@@ -76,4 +76,4 @@ def test_housing_summary_within_parcel_count():
     conn = _db()
     n = conn.execute("SELECT COUNT(*) FROM properties").fetchone()[0]
     with open(ROOT / "datasets/housing/borough_housing_summary.csv", newline="") as f:
-        assert sum(int(r["matched_buildings"]) for r in csv.DictReader(f)) <= n
+        assert sum(int(r["buildings"]) for r in csv.DictReader(f)) <= n

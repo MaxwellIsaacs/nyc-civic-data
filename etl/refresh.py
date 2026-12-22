@@ -7,20 +7,19 @@
 
 What it does
   1. Reads each upstream feed's freshness: Socrata `rowsUpdatedAt` for the tax-roll
-     datasets, HTTP Last-Modified/ETag/length for the DOF rolling-sales workbooks, and a
-     sha256 for the local housing snapshot (`--housing-db`) and etl/crossover/harassment_findings.csv.
+     and HPD datasets, HTTP Last-Modified/ETag/length for the DOF rolling-sales workbooks.
      Values are compared with etl/refresh_state.json (committed). Nothing changed means exit 0.
   2. Re-runs only affected stages:
         tax feed changed   -> etl/tax_roll stages 1-5 (re-downloads just the changed feeds,
                               then cleans, joins, computes, writes module3.sqlite and the JSON)
                               -> combined join -> build_subsets (all) -> catalog
-        housing changed    -> combined join -> build_subsets (housing + crossover) -> catalog
+        housing changed    -> fetch_hpd.py -> combined join -> build_subsets (housing + crossover) -> catalog
   3. Validates; any failure exits 1 and leaves the state file untouched, so the next run retries:
         - roll year matches etl/dof_reference.json
         - parcel count inside the sane range and within 3% of the last run
         - billable AV by class within 0.5% of DOF Table 4
         - net tax within 3% of DOF net levy billed
-        - housing join: at least 85% of wml rows match a parcel
+        - housing join: at least 99% of open violations match a building
         - privacy: pytest privacy/consistency tests on the bundle plus a scan that no owner
           string from the database appears in any CSV
   4. Writes dist/nyc-civic-data-<date>/ (datasets/, site/catalog.json, MANIFEST.json,
@@ -30,8 +29,7 @@ What it does
      the pointer into this checkout (still uncommitted; upload the LFS object before pushing).
 
 Everything is idempotent: a second run with unchanged feeds does nothing. Logs append to
-dist/refresh.log. This script never writes to the thinkpad; the optional rml export
-(etl/crossover/export_rml.py) is read-only.
+dist/refresh.log.
 """
 
 from __future__ import annotations
@@ -71,7 +69,8 @@ SOCRATA_FEEDS = {
 SALES_FEED = "acris_sales"  # DOF rolling-sales xlsx, five boroughs, plain HTTP
 # NTA 2020 boundaries (t4u8-ceg4) and ACS 5-year tables are pinned vintages, not checked as live feeds.
 # ACS 5-year tables are pinned by vintage in the tax_roll config (ACS_YEAR), not a live feed.
-HOUSING_FEEDS = ("housing_wml", "harassment_findings")
+HOUSING_FEEDS = {"hpd_violations": "wvxf-dwi5", "hpd_litigations": "59kj-x8nc"}
+HPD_COUNTS = REPO / "etl" / "crossover" / "hpd_counts.csv.gz"  # committed; its .json sits next to it
 TAX_FEEDS = tuple(SOCRATA_FEEDS) + (SALES_FEED,)
 
 
@@ -234,11 +233,11 @@ def validate_combined(combined: Path, ref: dict) -> dict:
     con = sqlite3.connect(f"file:{combined}?mode=ro", uri=True)
     prov = dict(con.execute("SELECT key, value FROM combined_provenance").fetchall())
     con.close()
-    src, matched = int(prov["wml_source_rows"]), int(prov["wml_rows_matched"])
+    src, matched = int(prov["open_bc"]), int(prov["open_bc_matched"])
     share = matched / src if src else 0
     if share < ref["checks"]["min_housing_match_share"]:
-        raise ValidationError(f"housing join matched only {share:.1%} of {src:,} wml rows")
-    return {"housing_rows_matched": matched, "housing_rows_source": src, "housing_match_share": round(share, 4)}
+        raise ValidationError(f"housing join matched only {share:.1%} of {src:,} open violations")
+    return {"open_violations_matched": matched, "open_violations": src, "housing_match_share": round(share, 4)}
 
 
 def scan_owner_leak(db: Path, datasets: Path) -> int:
@@ -293,7 +292,6 @@ def main() -> int:
     ap.add_argument("--force", action="store_true", help="treat every tax feed as changed (rebuild stages 2-5; with --redownload also stage 1)")
     ap.add_argument("--force-housing", action="store_true", help="treat the housing feeds as changed")
     ap.add_argument("--redownload", action="store_true", help="with --force: delete raw downloads in the work dir first")
-    ap.add_argument("--housing-db", type=Path, default=os.environ.get("NYC_HOUSING_DB"), help="SQLite file with the wml table ($NYC_HOUSING_DB)")
     ap.add_argument("--tax-db", type=Path, help="parcel DB to use when no tax stages run (default: work dir build, then ./module3.sqlite)")
     ap.add_argument("--workdir", type=Path, default=os.environ.get("NYC_REFRESH_WORKDIR", REPO / "dist" / ".work"), help="downloads, intermediates and the built DB (never committed)")
     ap.add_argument("--dof-reference", type=Path, default=REF_PATH, help="DOF figures and tolerances (default: etl/dof_reference.json)")
@@ -329,7 +327,7 @@ def _run(args, t_start: float) -> int:
     # 1. freshness
     current: dict[str, dict] = {}
     if not args.offline:
-        for name, ds in SOCRATA_FEEDS.items():
+        for name, ds in {**SOCRATA_FEEDS, **HOUSING_FEEDS}.items():
             current[name] = check_socrata(ds)
         current[SALES_FEED] = check_sales()
         try:
@@ -340,15 +338,6 @@ def _run(args, t_start: float) -> int:
             if newer:
                 log(f"WARNING: DOF has published the FY{newer} final roll; this build is still {tr_config.FISCAL_YEAR_LABEL}. "
                     f"See 'Moving to a new fiscal year' in etl/tax_roll/README.md")
-    housing_db = Path(args.housing_db) if args.housing_db else None
-    if housing_db:
-        if not housing_db.exists():
-            raise ValidationError(f"--housing-db {housing_db} not found")
-        current["housing_wml"] = check_file(housing_db)
-    hcsv = REPO / "etl" / "crossover" / "harassment_findings.csv"
-    if hcsv.exists():
-        current["harassment_findings"] = check_file(hcsv)
-
     if args.seed_state:
         state["feeds"] = {**state.get("feeds", {}), **{k: {**v, "seen_at": today, "seeded": True} for k, v in current.items()}}
         STATE_PATH.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
@@ -377,6 +366,8 @@ def _run(args, t_start: float) -> int:
     if do_tax:
         plan.append(f"tax_roll stages 1-5 (changed: {', '.join(tax_changed)}"
                     + ("; raw downloads deleted first" if args.redownload or not args.force else "; reusing raw downloads") + ")")
+    if housing_changed:
+        plan.append("fetch_hpd.py (HPD violation and litigation counts per lot)")
     plan += ["combined join (build_combined.py)", "build_subsets.py " + ("(housing + crossover)" if do_housing_only else "(all)"),
              "catalog (build_catalog.py)", "validation: DOF tie-out, parcel count, join rate, privacy tests + owner scan",
              f"bundle dist/nyc-civic-data-{today}/ + state update" + (" + publish into checkout" if args.publish else "")]
@@ -396,8 +387,6 @@ def _run(args, t_start: float) -> int:
         if args.redownload or not args.force:
             raw_dir = work / "data" / "raw"
             for feed in tax_changed:
-                if feed in ("housing_wml", "harassment_findings"):
-                    continue
                 src = raw_dir / feed
                 if src.exists():
                     log(f"removing stale raw download {src.relative_to(work)}")
@@ -415,10 +404,12 @@ def _run(args, t_start: float) -> int:
     results = {"db": validate_db(db, state, ref)}
 
     # 3. combined join
-    if not housing_db:
-        raise ValidationError("--housing-db (or $NYC_HOUSING_DB) is required to rebuild housing and crossover files")
+    hpd_counts = HPD_COUNTS
+    if housing_changed:
+        hpd_counts = work / HPD_COUNTS.name
+        run([py, "-I", str(REPO / "etl/crossover/fetch_hpd.py"), "--out", str(hpd_counts)], what="HPD counts")
     combined = work / "combined.sqlite"
-    run([py, "-I", str(REPO / "etl/crossover/build_combined.py"), "--tax-db", str(db), "--housing-db", str(housing_db), "--out", str(combined)],
+    run([py, "-I", str(REPO / "etl/crossover/build_combined.py"), "--tax-db", str(db), "--hpd-counts", str(hpd_counts), "--out", str(combined)],
         what="combined join")
     results["housing"] = validate_combined(combined, ref)
 
@@ -467,6 +458,9 @@ def _run(args, t_start: float) -> int:
         shutil.copytree(bundle / "datasets", REPO / "datasets", dirs_exist_ok=True)
         shutil.copy2(bundle / "site" / "catalog.json", REPO / "site" / "catalog.json")
         shutil.copy2(bundle / "module3.sqlite", REPO / "module3.sqlite")
+        if hpd_counts != HPD_COUNTS:
+            for name in (HPD_COUNTS.name, "hpd_counts.json"):
+                shutil.copy2(hpd_counts.with_name(name), HPD_COUNTS.with_name(name))
         log("published into checkout (uncommitted). Upload the LFS object for the new module3.sqlite before pushing.")
     return 0
 

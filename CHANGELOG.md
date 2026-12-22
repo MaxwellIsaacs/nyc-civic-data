@@ -2,6 +2,23 @@
 
 Dataset vintage and code share one version. Versions follow PEP 440 (`0.1.0rc1` is the v0.1.0 release candidate).
 
+## 0.1.0rc3 (2026-12-22, release candidate)
+
+`module3.sqlite` is unchanged from rc2.
+
+### Added
+- **Bill check.** `make check-bills` compares every lot with DOF's actual FY2026 charges. 90.3% are within $25. `datasets/tax_and_budget/bill_check.csv` has the result, and the README lists where the computed tax misses.
+- **CI.** Tests, column and join checks on the published database, and a byte-for-byte rebuild of every extract.
+
+### Changed
+- **Housing counts come from HPD's public feeds** (`make hpd-counts`), updated 2026-12-21, in place of a private August 2026 snapshot. Anyone can now rebuild them. Staten Island coverage goes from 8,919 buildings to 112,817, because the old snapshot left most of the borough out.
+- `matched_buildings` is now `buildings` in `borough_housing_summary.csv` and `nta_housing_and_tax.csv`. It counts every building with a home or an HPD record, so buildings without violations are included as zeros.
+- `NYC_HOUSING_DB` and `--housing-db` are gone.
+
+### Removed
+- `etl/crossover/export_rml.py` and `harassment_findings.csv`, replaced by the HPD counts.
+- The 2019 list of free tax prep sites moved to `archive/tax_prep_2019/`.
+
 ## 0.1.0rc2 (2026-12-22, release candidate)
 
 Corrections to the FY2026 release. Tax figures per parcel are unchanged.

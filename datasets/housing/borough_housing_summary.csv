@@ -1,6 +1,6 @@
-borough,borough_name,matched_buildings,buildings_with_open_bc,total_open_bc,total_open_c,total_all_violations,total_hpd_litigations,buildings_with_harassment_finding,total_harassment_findings
-1,Manhattan,37658,17372,321131,100863,2128425,45511,18,18
-2,Bronx,79185,19106,473684,165205,3292789,75044,44,45
-3,Brooklyn,250198,53287,776403,218395,4196470,75699,200,208
-4,Queens,289079,29404,314269,82546,1347927,37846,53,54
-5,Staten Island,8919,4066,47740,8843,185648,4709,5,5
+borough,borough_name,buildings,buildings_with_open_bc,total_open_bc,total_open_c,total_all_violations,total_hpd_litigations,buildings_with_harassment_finding,total_harassment_findings
+1,Manhattan,33775,17461,330565,106625,2187207,46369,19,19
+2,Bronx,76452,19344,498417,175513,3413749,76133,44,44
+3,Brooklyn,251239,53708,799000,226582,4334984,76939,206,214
+4,Queens,298681,29716,321183,85513,1400435,38568,55,56
+5,Staten Island,112817,4115,49303,8978,194409,4850,6,6
