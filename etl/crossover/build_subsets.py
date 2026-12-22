@@ -2,7 +2,7 @@
 """Deterministic generator for Paper Route NYC public CSV subsets.
 
 Reads the joined NYC property-tax and housing-enforcement SQLite database
-(properties, wml, census_tracts, reference_rates) and writes git-diffable
+(properties, buildings, building_housing, census_tracts) and writes git-diffable
 CSV tables across four dataset groups:
   - datasets/tax_and_budget/
   - datasets/housing/
@@ -561,7 +561,7 @@ def build_housing_and_crossover_tables(
     bh_rows = []
     for (
         boro,
-        matched,
+        n_buildings,
         with_bc,
         tot_bc,
         tot_c,
@@ -573,7 +573,7 @@ def build_housing_and_crossover_tables(
         """
         SELECT
             p.borough,
-            COUNT(*) AS matched_buildings,
+            COUNT(*) AS buildings,
             SUM(CASE WHEN COALESCE(w.open_bc, 0) > 0 THEN 1 ELSE 0 END) AS buildings_with_open_bc,
             SUM(COALESCE(w.open_bc, 0)) AS total_open_bc,
             SUM(COALESCE(w.open_c, 0)) AS total_open_c,
@@ -590,7 +590,7 @@ def build_housing_and_crossover_tables(
         bh_rows.append([
             int(boro),
             BOROUGH_NAMES.get(int(boro), ""),
-            int(matched),
+            int(n_buildings),
             int(with_bc),
             int(tot_bc),
             int(tot_c),
@@ -604,7 +604,7 @@ def build_housing_and_crossover_tables(
         [
             "borough",
             "borough_name",
-            "matched_buildings",
+            "buildings",
             "buildings_with_open_bc",
             "total_open_bc",
             "total_open_c",
@@ -629,7 +629,7 @@ def build_housing_and_crossover_tables(
     bin_mtpus: dict[tuple[str, str, str], list[float]] = defaultdict(list)
 
     nta_boro_counts: dict[str, dict[int, int]] = defaultdict(lambda: defaultdict(int))
-    # [matched, c2_cnt, units, c2_mv, c2_nt, abated_cnt, ab_usd, open_bc, open_c, lit, harass]
+    # [buildings, c2_cnt, units, c2_mv, c2_nt, abated_cnt, ab_usd, open_bc, open_c, lit, harass]
     nta_agg: dict[str, list[int]] = defaultdict(lambda: [0] * 11)
     nta_c2_ers: dict[str, list[float]] = defaultdict(list)
 
@@ -854,7 +854,7 @@ def build_housing_and_crossover_tables(
             "nta2020",
             "borough",
             "borough_name",
-            "matched_buildings",
+            "buildings",
             "class2_buildings",
             "total_units",
             "class2_median_eff_rate",

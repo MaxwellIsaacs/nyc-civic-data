@@ -15,8 +15,8 @@ abstract: >-
   monorepo for Paper Route NYC, linking New York City property tax
   assessments (1,145,314 tax lots, FY2026 final roll), 20-dataset rental housing enforcement records
   (153.6M provenance-tracked facts), BBL-level tax-and-housing crossover
-  findings, public residential sales benchmarks, multilingual VITA tax-aid
-  intake mappings, New York statutory tax and housing cross-reference graphs,
+  findings, public residential sales benchmarks, curated tax-aid
+  resources, New York statutory tax and housing cross-reference graphs,
   1975-to-2033 municipal fiscal control ledgers, and regional commuter rail
   GTFS-RT telemetry.
 keywords:
@@ -28,9 +28,8 @@ keywords:
   - "RPTL"
   - "PLUTO"
   - "DOF RPAD"
-  - "VITA"
   - "investigative journalism"
 license: "AGPL-3.0-or-later"
 license-url: "https://www.gnu.org/licenses/agpl-3.0.html"
-version: "0.1.0rc2"
-date-released: "2026-12-11"
+version: "0.1.0rc3"
+date-released: "2026-12-22"

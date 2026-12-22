@@ -13,10 +13,7 @@ After=network-online.target
 [Service]
 Type=oneshot
 WorkingDirectory=%h/nyc-civic-data
-EnvironmentFile=%h/.config/nyc-civic-data/refresh.env
-# Read-only export of the actual harassment findings from the rml Postgres (bx runs locally here).
-# A failure leaves the committed CSV in place and the refresh continues with it.
-ExecStartPre=-%h/.venvs/nyc-civic-data/bin/python -I etl/crossover/export_rml.py harassment --local
+EnvironmentFile=-%h/.config/nyc-civic-data/refresh.env
 # Exit status: 0 up to date or built, 1 validation failure (state not advanced), 2 unexpected error.
 ExecStart=%h/.venvs/nyc-civic-data/bin/python -I etl/refresh.py --python %h/.venvs/nyc-civic-data/bin/python --workdir %h/nyc-civic-data-work --dist %h/nyc-civic-data-dist
 # Roll-year builds download about 300 MB and take roughly 45 minutes; the 7.5 GB box also runs other services.

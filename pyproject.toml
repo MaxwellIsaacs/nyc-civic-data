@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nyc-civic-data"
-version = "0.1.0rc2"
+version = "0.1.0rc3"
 description = "Unified Paper Route NYC open civic data, BBL/address/statute standard library, and reproducible ETL pipelines."
 readme = "README.md"
 license = { text = "AGPL-3.0-or-later" }

@@ -9,7 +9,7 @@ Conventions used in every file:
 - **Dollar amounts** are whole US dollars. **Rates** are fractions (0.0356 is 3.56%).
 - **effective_rate** = `net_tax / market_value`, blank when market value is 0. It is *per parcel* and includes fully exempt parcels (rate 0) in rollups unless stated.
 - **nta2020**: 2020 Neighborhood Tabulation Area name. Filled from the parcel's tract via `etl/crossover/ct2020_neighborhood_crosswalk.csv` when the parcel has none.
-- **Vintage**: tax figures are the FY2026 final roll (`8y4t-faws`, year 2026, period 3), taxed at FY2026 class rates (`etl/tax_roll/data/manual/tax_rates.json`: class 1 19.843%, 2 12.439%, 3 11.108%, 4 10.848%) net of exemptions and the TAXYR 2026 4Q abatement snapshot (`rgyu-ii48`). Housing counts are an **Aug 2026** snapshot. Tract demographics are ACS 2019-2023. Rolling sales are the DOF files current at build time (sale dates 2025-12-01 to 2026-11-30 in this build).
+- **Vintage**: tax figures are the FY2026 final roll (`8y4t-faws`, year 2026, period 3), taxed at FY2026 class rates (`etl/tax_roll/data/manual/tax_rates.json`: class 1 19.843%, 2 12.439%, 3 11.108%, 4 10.848%) net of exemptions and the TAXYR 2026 4Q abatement snapshot (`rgyu-ii48`). Housing counts are from HPD feeds updated in **December 2026** (`etl/crossover/hpd_counts.json`). Tract demographics are ACS 2019-2023. Rolling sales are the DOF files current at build time (sale dates 2025-12-01 to 2026-11-30 in this build).
 - **Known tax caveats** (README, "Known data caveats"): SCRIE/DRIE abatements ($181.2M citywide, $153.0M on class 2 rentals) are not in the source, so net tax for those rentals is overstated; STAR is not credited per parcel; lots with records in two tax classes take the class of their largest record.
 - CSV files are UTF-8, `\n` line endings, written deterministically by `etl/crossover/build_subsets.py`.
 
@@ -122,31 +122,33 @@ Arms-length sales of $100,000 or more from the `sales` table, 42,739 in all. Pac
 
 ---
 
+### tax_and_budget/bill_check.csv (24 rows)
+Computed `net_tax` against what DOF charged for FY2026 (`scjx-j6np`, extract of 2026-02-21), for lots with a charge. One row per `taxclass` (1 to 4) and `outcome`: `exact` (within $1), `within_25` (within $25), `within_1pct`, `exempt_but_billed` (no taxable value on the roll, DOF bills a payment), `changed_after_roll` (the roll matched the first bill, DOF changed the account later) and `other`. Columns: `lots`, `computed_tax`, `billed_tax` (whole $). Rebuild with `make check-bills`.
+
+---
+
 ## datasets/housing/ and datasets/crossover/
 
-Built from the combined database (`etl/crossover/build_combined.py`): FY2026 `properties` joined to the Aug 2026 `wml` housing table. **One row or count is one building**: a lot, or all lots of a condo together. Condo violations are matched through `condo_billing_lots`. Only buildings with a housing record are included (665,039 of 855,678). Housing fields:
+Built from the combined database (`etl/crossover/build_combined.py`): FY2026 `properties` joined to HPD counts per lot (`etl/crossover/hpd_counts.csv.gz`). **One row or count is one building**: a lot, or all lots of a condo together. Condo violations are matched through `condo_billing_lots`. Every building with at least one home or an HPD record is included (772,964 of 855,678), so 0 means no violations. Housing fields:
 
-- `open_bc`: open HPD class B and C violations (count). `open_c`: open class C (immediately hazardous) violations. `all_viol`: all violations on record. `litigations`: HPD litigations. `harassment_findings`: HPD litigations whose finding of harassment is "After Inquest" or "After Trial" (actual findings of harassment). The Aug 2026 source column also counted "No Harassment" outcomes; it is replaced from `etl/crossover/harassment_findings.csv` (see README caveats). Counting window and exact HPD status filters are defined by the upstream wpt-wml-maps join, which is not in this repo.
+- `open_bc`: open HPD class B and C violations (count). `open_c`: open class C (immediately hazardous) violations. `all_viol`: all violations on record. `litigations`: HPD litigations. `harassment_findings`: HPD litigations whose finding of harassment is "After Inquest" or "After Trial" (actual findings of harassment). Sources: `wvxf-dwi5` (updated 2026-12-21) and `59kj-x8nc` (updated 2026-12-01).
 - Heat complaint and 311 counts are not published (zero on every source row).
 
 ### housing/borough_housing_summary.csv (5 rows)
-`borough`, `borough_name`, `matched_buildings` (buildings with a housing record), `buildings_with_open_bc`, `total_open_bc`, `total_open_c`, `total_all_violations`, `total_hpd_litigations`, `buildings_with_harassment_finding`, `total_harassment_findings`. Includes every property type, including 1-3 family.
+`borough`, `borough_name`, `buildings`, `buildings_with_open_bc`, `total_open_bc`, `total_open_c`, `total_all_violations`, `total_hpd_litigations`, `buildings_with_harassment_finding`, `total_harassment_findings`. Includes every property type, including 1-3 family.
 
 ### crossover/violation_load_vs_tax_rate.csv (48 rows)
-Class 2 rental buildings with a housing record. One row per `building_size` (`large` is tax class 2, `small` is 2a to 2c), `exemption_group` and `open_bc_bin` (0, 1-4, 5-9, 10-19, 20-49, 50+). `exemption_group`: `all`, or its three parts `none`, `421a` and `other` (any other exemption). Columns: `building_count`, `total_units`, `weighted_effective_rate` (total net tax over total market value), `avg_effective_rate` and `median_effective_rate` (mean and median of building rates; zero-tax buildings count as 0), `avg_monthly_tax_per_unit`, `abated_building_count`, `total_abatement_usd`. Use `none` to compare rates across bins: in `all`, the bins hold different shares of exempt buildings.
+Class 2 rental buildings. One row per `building_size` (`large` is tax class 2, `small` is 2a to 2c), `exemption_group` and `open_bc_bin` (0, 1-4, 5-9, 10-19, 20-49, 50+). `exemption_group`: `all`, or its three parts `none`, `421a` and `other` (any other exemption). Columns: `building_count`, `total_units`, `weighted_effective_rate` (total net tax over total market value), `avg_effective_rate` and `median_effective_rate` (mean and median of building rates; zero-tax buildings count as 0), `avg_monthly_tax_per_unit`, `abated_building_count`, `total_abatement_usd`. Use `none` to compare rates across bins: in `all`, the bins hold different shares of exempt buildings.
 
 ### crossover/nta_housing_and_tax.csv (249 rows)
-Per NTA, over buildings with a housing record: `matched_buildings`, `class2_buildings`, `total_units`, `class2_median_eff_rate`, `class2_weighted_eff_rate` (class 2 net tax over class 2 market value), `abated_buildings`, `total_abatement_usd`, `total_open_bc`, `open_bc_per_100_units`, `total_open_c`, `total_hpd_litigations`, `total_harassment_findings`, plus tract median income, median rent and renter share as in `nta_tax_burden.csv`.
+Per NTA: `buildings`, `class2_buildings`, `total_units`, `class2_median_eff_rate`, `class2_weighted_eff_rate` (class 2 net tax over class 2 market value), `abated_buildings`, `total_abatement_usd`, `total_open_bc`, `open_bc_per_100_units`, `total_open_c`, `total_hpd_litigations`, `total_harassment_findings`, plus tract median income, median rent and renter share as in `nta_tax_burden.csv`.
 
-### crossover/abated_high_violation_buildings.csv (1,981 rows) and harassment_abated_buildings.csv (16 rows)
+### crossover/abated_high_violation_buildings.csv (2,056 rows) and harassment_abated_buildings.csv (16 rows)
 Building-level. For condos, `bbl` is the billing lot, money columns are sums over all lots, `taxclass` and `bldg_class` are those of the lot type with the most market value, and `is_corporate_owner` is 0. Selection: first file is rental, coop or condo property with abatement above $0 and at least 20 open B/C violations; second is any building with an actual harassment finding and an abatement. **Privacy gate:** 1-3 family parcels and non-corporate owners with 4 or fewer units are dropped. Columns: `bbl`, `full_address`, `borough`, `zip`, `taxclass`, `bldg_class`, `property_type`, `is_corporate_owner` (1 when the DOF owner string matches the corporate/institutional entity pattern in `build_subsets.py`; the string itself is never written), `units_resolved`, `year_built`, `market_value`, `net_tax`, `effective_rate`, `has_j51`, `total_abatement_amount`, `open_bc`, `open_c`, `litigations`, `harassment_findings`, `nta2020`. Sorted by abatement, largest first. Abatements omit SCRIE/DRIE.
 
 ---
 
 ## datasets/tax_prep_and_aid/
-
-### vita_sites.csv (184 rows) and vita_sites.json (same rows)
-Free tax prep sites from NYC Open Data `5kqf-fg3n`, **last updated July 2019 (2019 filing season)**. Columns: `site_key`, `status`, `provider`, `site_name`, `address`, `borough`, `zip` (parsed from the mapped address), `phone`, `website`, `income_limit` (eligibility text), `languages`, `itin`, `self_employed`, `amended_return`, `prior_year`, `aarp` (service flags, Yes/No/None as upstream), `appointment_or_walk_in`, `open_date`, `close_date` (ISO timestamps), `bbl`, `nta` (upstream NTA code, a different coding than `nta2020` names), `latitude`, `longitude`.
 
 ### resources.json
 Curated aid resources (58) tagged to IRS Form 13614-C intake fields. `meta` has `version`, `generated` (2026-04-04), `description`, `matching_logic`. Each resource has `id`, `name`, `type`, `sub_type`, `address`, `borough`, `neighborhood`, `phone`, `phone_alt`, `website`, `languages`, `language_notes`, `ages_served`, `cost`, `accepts_insurance`, `accepts_medicaid`, `eligibility` (flags), `hours`, `13614c_match` (matching hints). Hand-curated, not machine-verified; confirm details before relying on them.
@@ -155,7 +157,8 @@ Curated aid resources (58) tagged to IRS Form 13614-C intake fields. `meta` has 
 
 ## Other committed data
 
-- `etl/crossover/harassment_findings.csv`: `bbl`, `harassment_findings` (count of HPD litigations with a harassment finding, 330 findings on 320 BBLs, exported from the rml database 2026-12-11). Public-record building facts, no names.
+- `etl/crossover/hpd_counts.csv.gz`: HPD counts per lot. `bbl` (from HPD's borough, block and lot), `alt_bbl` (HPD's geocoded BBL when it differs), `open_bc`, `open_c`, `all_viol`, `litigations`, `harassment_findings`. No names or addresses. `hpd_counts.json` has the feed dates and totals.
+- `archive/tax_prep_2019/`: free tax prep sites of the 2019 filing season. Out of date, not in the catalog.
 - `datasets/LICENSE`: CC0-1.0 text for the data.
 - `site/catalog.json`: manifest of every file under `datasets/` with bytes, sha256, columns or top-level keys, plus the LFS entry for `module3.sqlite`.
 - `etl/crossover/ct2020_neighborhood_crosswalk.csv`: `ct2020` (11-digit GEOID), `borough`, `borough_name`, `nta2020`. Maps 2020 tracts to NTA names.

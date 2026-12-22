@@ -4,8 +4,7 @@
       "id": "rgyu-ii48",
       "kind": "socrata",
       "rowsUpdatedAt": 1795635540,
-      "seeded": true,
-      "seen_at": "2026-12-11"
+      "seen_at": "2026-12-22"
     },
     "acris_sales": {
       "files": {
@@ -26,71 +25,62 @@
         }
       },
       "kind": "http",
-      "seeded": true,
-      "seen_at": "2026-12-11",
+      "seen_at": "2026-12-22",
       "unverifiable": true
     },
     "exemption_detail": {
       "id": "muvi-b6kx",
       "kind": "socrata",
       "rowsUpdatedAt": 1789480614,
-      "seeded": true,
-      "seen_at": "2026-12-11"
-    },
-    "harassment_findings": {
-      "bytes": 4184,
-      "kind": "file",
-      "name": "harassment_findings.csv",
-      "seen_at": "2026-12-11",
-      "sha256": "232cb85cae28763259dc438e5573056279763c39fb758b8bf41ef6717f70a638"
-    },
-    "housing_wml": {
-      "bytes": 391208960,
-      "kind": "file",
-      "name": "combined.sqlite",
-      "seen_at": "2026-12-11",
-      "sha256": "5b4f44b845deb26df1869ff67dcbbcb4a50bfb88f699e548a8f22c96e833c260"
+      "seen_at": "2026-12-22"
     },
     "hpd": {
       "id": "tesw-yqqr",
       "kind": "socrata",
       "rowsUpdatedAt": 1796156805,
-      "seeded": true,
-      "seen_at": "2026-12-11"
+      "seen_at": "2026-12-22"
     },
     "hpd_buildings": {
       "id": "kj4p-ruqc",
       "kind": "socrata",
       "rowsUpdatedAt": 1796243371,
-      "seeded": true,
-      "seen_at": "2026-12-11"
+      "seen_at": "2026-12-22"
+    },
+    "hpd_litigations": {
+      "id": "59kj-x8nc",
+      "kind": "socrata",
+      "rowsUpdatedAt": 1796159957,
+      "seen_at": "2026-12-22"
+    },
+    "hpd_violations": {
+      "id": "wvxf-dwi5",
+      "kind": "socrata",
+      "rowsUpdatedAt": 1797868589,
+      "seen_at": "2026-12-22"
     },
     "j51_current": {
       "id": "y7az-s7wc",
       "kind": "socrata",
       "rowsUpdatedAt": 1552579995,
-      "seeded": true,
-      "seen_at": "2026-12-11"
+      "seen_at": "2026-12-22"
     },
     "pluto": {
       "id": "64uk-42ks",
       "kind": "socrata",
       "rowsUpdatedAt": 1795476446,
-      "seeded": true,
-      "seen_at": "2026-12-11"
+      "seen_at": "2026-12-22"
     },
     "pvad": {
       "id": "8y4t-faws",
       "kind": "socrata",
       "rowsUpdatedAt": 1789419520,
-      "seeded": true,
-      "seen_at": "2026-12-11"
+      "seen_at": "2026-12-22"
     }
   },
   "last_run": {
-    "bundle": "nyc-civic-data-2026-12-11",
-    "date": "2026-12-11",
-    "db_sha256": "e2e2450eb88e7d99c158f565d23961f4409ea7536d333c8573ff34670b61646c",
+    "bundle": "nyc-civic-data-2026-12-22",
+    "date": "2026-12-22",
+    "db_sha256": "5816509f04f38815a438f73d5b2ef6b15406cfa1de3eb48d76c68c364fe38485",
     "parcels": 1145314
   },
   "schema": 1
