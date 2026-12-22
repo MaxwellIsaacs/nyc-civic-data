@@ -25,7 +25,7 @@ Corrections to the FY2026 release. Tax figures per parcel are unchanged.
 
 ## 0.1.0rc1 (2026-12-11, release candidate)
 
-First tagged release. Nothing is pushed or tagged yet; see `RELEASE_CHECKLIST.md`.
+First tagged release, published 2026-12-13.
 
 ### Data
 - `module3.sqlite` rebuilt from the FY2026 final assessment roll (`8y4t-faws`, year 2026, period 3): 1,145,314 parcels (was 1,085,019). Billable assessed value ties to DOF's FY2026 Annual Report Table 4 by class; net levy within 0.35% of DOF net billed. sha256 `e2e2450e...646c`.

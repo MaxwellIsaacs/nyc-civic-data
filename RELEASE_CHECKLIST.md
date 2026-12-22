@@ -1,6 +1,6 @@
 # Release checklist, v0.1.0rc1
 
-Status as of 2026-12-11 on branch `release-prep`. Nothing has been pushed or tagged.
+Historical record of the rc1 preparation. rc1 was pushed and tagged on 2026-12-13. For what changed since, see `CHANGELOG.md`.
 
 ## Blocking before any push
 
