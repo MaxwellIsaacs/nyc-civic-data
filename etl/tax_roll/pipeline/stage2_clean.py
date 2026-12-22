@@ -15,7 +15,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import config
-from .utils import normalize_bbl, normalize_bble
+from .utils import COOP_BLDG_CLASSES, normalize_bbl, normalize_bble
 
 logger = logging.getLogger("whopaystaxes.stage2")
 
@@ -41,6 +41,11 @@ def _write_parquet(df: pd.DataFrame, name: str) -> Path:
     df.to_parquet(dest, index=False, engine="pyarrow")
     logger.info(f"[{name}] Wrote {len(df):,} rows to {dest}")
     return dest
+
+
+def clean_zip(zips: pd.Series) -> pd.Series:
+    """Five-digit NYC ZIP, or "" (the roll uses 0, 00000 and 12345 as blanks and a few ZIP+4s)."""
+    return zips.fillna("").astype(str).str.strip().str.extract(r"^(1[01]\d{3})(?:-\d{4})?$")[0].fillna("")
 
 
 def clean_pvad(fiscal_year: str) -> pd.DataFrame:
@@ -154,7 +159,7 @@ def clean_pvad(fiscal_year: str) -> pd.DataFrame:
         "owner": df.get("owner", "").fillna(""),
         "bldg_class": df.get("bldg_class", "").fillna(""),
         "full_address": df["full_address"],
-        "zip": df.get("zip_code", "").fillna(""),
+        "zip": clean_zip(df.get("zip_code", pd.Series("", index=df.index))),
         "borough": _to_numeric(df["boro"], default=0).astype(int),
         "units": df.get("units", 0),
         "coop_apts": df.get("coop_apts", 0),
@@ -209,8 +214,7 @@ def clean_pvad(fiscal_year: str) -> pd.DataFrame:
 
     bav = {k: out[f"bav_class{k}"].sum() / 1e6 for k in "1234"}
     logger.info(
-        "[pvad] Taxable billable AV by class ($M; DOF FY2026 Table 4: 26,947.4 / 119,291.9 / "
-        "28,313.9 / 133,962.3): " + ", ".join(f"{k}: {v:,.1f}" for k, v in bav.items())
+        f"[pvad] Taxable billable AV by class, {config.FISCAL_YEAR_LABEL} ($M; compare DOF Annual Report Table 4): " + ", ".join(f"{k}: {v:,.1f}" for k, v in bav.items())
     )
 
     _write_parquet(out, "pvad_clean")
@@ -241,11 +245,10 @@ def clean_pluto(fiscal_year: str) -> pd.DataFrame:
     df["latitude"] = _to_numeric(df.get("latitude", pd.Series(dtype=str)), default=0)
     df["longitude"] = _to_numeric(df.get("longitude", pd.Series(dtype=str)), default=0)
 
-    # Drop rows where lat/lng is 0 or null (unmappable)
-    mask = (df["latitude"] != 0) & (df["longitude"] != 0)
-    dropped_geo = (~mask).sum()
-    df = df[mask]
-    logger.info(f"[pluto] After dropping zero lat/lng: {len(df):,} (dropped {dropped_geo:,})")
+    # A lot without coordinates still has units, floor area and zoning: keep it, null the point.
+    no_geo = (df["latitude"] == 0) | (df["longitude"] == 0)
+    df.loc[no_geo, ["latitude", "longitude"]] = float("nan")
+    logger.info(f"[pluto] Lots without coordinates (kept, lat/lng null): {no_geo.sum():,}")
 
     # Convert numeric fields
     for col in ["unitsres", "unitstotal", "resarea", "comarea", "bldgarea"]:
@@ -285,6 +288,8 @@ def clean_pluto(fiscal_year: str) -> pd.DataFrame:
         "ct2020": ct2020,
         "nta2020": _col("nta2020"),
         "cb2020": _col("bctcb2020", _col("cb2020")),
+        "council_district": _col("council district", _col("council")),
+        "zoning_district": _col("zonedist1"),
     })
 
     out = out.drop_duplicates(subset=["bbl"], keep="first")
@@ -373,10 +378,34 @@ def clean_hpd_buildings(fiscal_year: str) -> pd.DataFrame:
     return out
 
 
+def classify_sales(sales: pd.DataFrame, cond1: pd.Series, cond2: pd.Series) -> pd.DataFrame:
+    """sale_lot_count, sale_scope and sale_arms_length for clean_acris (see its docstring)."""
+    block = sales["bbl"].str[:6]
+    lots = sales.groupby([block, sales["sale_price"], sales["sale_date"]])["bbl"].transform("nunique")
+    scope = pd.Series("lot", index=sales.index)
+    scope[lots > 1] = "multi_lot"
+    scope[sales["building_class_at_sale"].isin(COOP_BLDG_CLASSES)] = "coop_unit"
+    c1, c2 = (c.fillna("").astype(str).str.strip().str.upper() for c in (cond1, cond2))
+    return pd.DataFrame({
+        "sale_lot_count": lots.astype(int),
+        "sale_scope": scope,
+        "sale_arms_length": ((c1 == "A") & c2.isin(["", "A"])).astype(int),
+    })
+
+
 def clean_acris(fiscal_year: str) -> pd.DataFrame:
     """
-    Clean ACRIS rolling sales: construct BBL, filter arm's-length sales.
-    Output: bbl, sale_price, sale_date, building_class_at_sale
+    Clean DOF rolling sales.
+
+    Writes two tables:
+      sales_clean  every sale above $10,000, one row per deed record
+      acris_clean  the most recent sale per BBL, for the parcel table
+    Columns: bbl, sale_price, sale_date, building_class_at_sale, plus three flags
+      sale_lot_count    lots on the same block sold on the same day at the same price.
+                        DOF repeats the whole price on every lot of a package sale, so
+                        above 1 the price is most likely the package's, not the lot's.
+      sale_scope        lot, multi_lot, or coop_unit (one apartment; the BBL is the building)
+      sale_arms_length  1 when DOF codes the transfer "Arms Length Transfer" and nothing else
     """
     logger.info("[acris] Reading XLSX files")
     frames = []
@@ -412,18 +441,25 @@ def clean_acris(fiscal_year: str) -> pd.DataFrame:
     df = df[df["sale_date_parsed"] >= cutoff]
     logger.info(f"[acris] After 24-month filter: {len(df):,}")
 
-    # Keep most recent sale per BBL
-    df = df.sort_values("sale_date_parsed", ascending=False)
-    df = df.drop_duplicates(subset=["bbl"], keep="first")
-    logger.info(f"[acris] After dedup (most recent per BBL): {len(df):,}")
-
     out = pd.DataFrame({
         "bbl": df["bbl"],
         "sale_price": df["sale_price_num"],
-        "sale_date": df["sale_date_parsed"],
-        "building_class_at_sale": df.get("building class at time of sale", "").fillna(""),
+        "sale_date": df["sale_date_parsed"].dt.strftime("%Y-%m-%d"),
+        "building_class_at_sale": df["building class at time of sale"].fillna("").str.strip().str.upper(),
     })
+    out = pd.concat([out, classify_sales(
+        out, df["conditionoftransfer_1"], df["conditionoftransfer_2"],
+    )], axis=1)
+    out = out.sort_values(
+        ["sale_date", "sale_price", "bbl", "building_class_at_sale"], ascending=[False, False, True, True]
+    )
+    _write_parquet(out, "sales_clean")
+    logger.info(f"[acris] Sales by scope: {out['sale_scope'].value_counts().to_dict()}; "
+                f"arms length {out['sale_arms_length'].sum():,}")
 
+    # Parcel table: most recent sale per BBL
+    out = out.drop_duplicates(subset=["bbl"], keep="first")
+    logger.info(f"[acris] Most recent per BBL: {len(out):,}")
     _write_parquet(out, "acris_clean")
     return out
 
@@ -431,8 +467,9 @@ def clean_acris(fiscal_year: str) -> pd.DataFrame:
 def clean_abatements(fiscal_year: str) -> pd.DataFrame:
     """
     Clean abatement detail: normalize BBL, filter to most recent extract, aggregate per BBL.
-    Output: bbl, total_abatement_amount, has_421a, has_j51,
+    Output: bbl, total_abatement_amount, has_j51,
             has_coop_condo_abatement, abatement_types
+    421-a is not here: it is an exemption, see clean_exemptions.
     """
     raw_path = config.RAW_DIR / "abatement_detail" / fiscal_year / "abatement_detail.csv"
     logger.info(f"[abatements] Reading {raw_path}")
@@ -469,9 +506,6 @@ def clean_abatements(fiscal_year: str) -> pd.DataFrame:
     ).reset_index()
 
     # Classify programs using actual DOF TCCODE text values
-    def _has_421a(codes):
-        return any("421" in c for c in codes if c)
-
     def _has_j51(codes):
         return any(c.upper().startswith("J51") for c in codes if c)
 
@@ -479,25 +513,29 @@ def clean_abatements(fiscal_year: str) -> pd.DataFrame:
         coop_condo = {"COOP", "CONDO", "GCCA"}
         return any(c.upper() in coop_condo for c in codes if c)
 
-    grouped["has_421a"] = grouped["tccode_list"].apply(_has_421a)
     grouped["has_j51"] = grouped["tccode_list"].apply(_has_j51)
     grouped["has_coop_condo_abatement"] = grouped["tccode_list"].apply(_has_coop_condo)
     grouped["abatement_types"] = grouped["tccode_list"].apply(lambda x: ",".join(sorted(set(x))))
 
-    out = grouped[["bbl", "total_abatement_amount", "has_421a", "has_j51",
+    out = grouped[["bbl", "total_abatement_amount", "has_j51",
                     "has_coop_condo_abatement", "abatement_types"]]
 
     logger.info(f"[abatements] Output: {len(out):,} unique BBLs")
-    logger.info(f"[abatements] 421-a: {out['has_421a'].sum():,}, J-51: {out['has_j51'].sum():,}, "
+    logger.info(f"[abatements] J-51: {out['has_j51'].sum():,}, "
                 f"Co-op/Condo: {out['has_coop_condo_abatement'].sum():,}")
     _write_parquet(out, "abatements_clean")
     return out
 
 
+def is_421a_code(codes: pd.Series) -> pd.Series:
+    """True for DOF 421-a exemption codes, with or without the "-C" construction suffix."""
+    return codes.fillna("").str.strip().str.replace(r"-C$", "", regex=True).isin(config.EXEMPTION_CODES_421A)
+
+
 def clean_exemptions(fiscal_year: str) -> pd.DataFrame:
     """
     Clean exemption detail: normalize BBL, deduplicate, aggregate per BBL.
-    Output: bbl, total_exempt_value, exemption_codes
+    Output: bbl, total_exempt_value, exemption_codes, has_421a, exemption_421a_value
     """
     raw_path = config.RAW_DIR / "exemption_detail" / fiscal_year / "exemption_detail.csv"
     logger.info(f"[exemptions] Reading {raw_path}")
@@ -520,11 +558,21 @@ def clean_exemptions(fiscal_year: str) -> pd.DataFrame:
         df.get(f"{config.PVAD_VALUE_PREFIX}exmptot", pd.Series(dtype=str)), default=0
     )
 
+    # 421-a: exempt taxable AV under the 421-a codes (see config.EXEMPTION_CODES_421A)
+    df["exmp_code"] = df["exmp_code"].str.strip()
+    is_421a = is_421a_code(df["exmp_code"])
+    df["has_421a"] = is_421a
+    df["amount_421a"] = _to_numeric(df[f"{config.PVAD_VALUE_PREFIX}exmptxbl"], default=0).where(is_421a, 0)
+
     # Aggregate per BBL
     grouped = df.groupby("bbl").agg(
         total_exempt_value=("exempt_amount", "sum"),
         exemption_codes=("exmp_code", lambda x: ",".join(sorted(x.dropna().unique()))),
+        has_421a=("has_421a", "any"),
+        exemption_421a_value=("amount_421a", "sum"),
     ).reset_index()
+    logger.info(f"[exemptions] 421-a: {grouped['has_421a'].sum():,} lots, "
+                f"${grouped['exemption_421a_value'].sum() / 1e6:,.1f}M exempt AV")
 
     logger.info(f"[exemptions] Output: {len(grouped):,} unique BBLs")
     _write_parquet(grouped, "exemptions_clean")

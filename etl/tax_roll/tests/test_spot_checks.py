@@ -6,6 +6,7 @@ They validate the shape and consistency of the data, not specific property value
 """
 
 import json
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ OUTPUT = config.OUTPUT_DIR
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
+@lru_cache(maxsize=1)  # core_computed is over 1 GB in memory; load it once
 def _require_parquet(name):
     path = INTERMEDIATE / f"{name}.parquet"
     if not path.exists():
@@ -285,6 +287,22 @@ class TestKnownProperties:
         ).fetchone()[0]
         assert n == 0, f"{n} properties with monthly_tax_per_unit > $10,000"
 
+    def test_no_column_is_silently_empty(self):
+        """nta2020 and has_421a were each blank or 0 on every row in the first FY2026 build."""
+        total = self.conn.execute("SELECT COUNT(*) FROM properties").fetchone()[0]
+        for col, floor in [("nta2020 <> ''", 0.98), ("has_421a = 1", 0.03), ("community_district > 0", 0.98),
+                           ("council_district > 0", 0.98), ("zoning_district <> ''", 0.98),
+                           ("exemption_codes <> ''", 0.15), ("abatement_types <> ''", 0.08),
+                           ("units_resolved > 0", 0.80), ("sale_price > 0", 0.03)]:
+            n = self.conn.execute(f"SELECT COUNT(*) FROM properties WHERE {col}").fetchone()[0]
+            assert n / total >= floor, f"{col}: only {n / total:.1%} of parcels"
+
+    def test_condo_billing_lots_reach_the_roll(self):
+        n, hit = self.conn.execute(
+            "SELECT COUNT(*), SUM(condo_no IN (SELECT condo_no FROM properties)) FROM condo_billing_lots"
+        ).fetchone()
+        assert n > 8_000 and hit / n > 0.95
+
     def test_rentals_not_swallowed_by_coop(self):
         """The coop_apts bug classified most rentals as co-ops. NYC has far
         more rental buildings than co-op buildings."""
@@ -316,10 +334,17 @@ class TestCondoIndexEditorial:
         assert not zeros, f"{len(zeros)} buildings with $0 actual tax: {[b['address'] for b in zeros[:5]]}"
 
     def test_every_entry_has_credible_units(self):
-        """A top-200 citywide condo building with < 10 units is a num_lots
-        fallback artifact."""
+        """Every entry is a residential building with at least 10 known apartments."""
         bad = [b for b in self.buildings if b["total_units"] < 10]
         assert not bad, f"{len(bad)} buildings with < 10 units: {[b['address'] for b in bad[:5]]}"
+
+    def test_index_lists_condos_not_rental_towers(self):
+        """Rental towers held as a few condo lots (605 West 42 Street, "Sky") stay out, and
+        units count every apartment, including rentals held on one lot."""
+        assert "Sky" not in {b["building_name"] for b in self.buildings}
+        for b in self.buildings:
+            assert b["total_units"] >= b["residential_unit_lots"] >= 10, b["address"]
+            assert b["units_source"] in ("pluto", "unit_lots")
 
     def test_subsidies_positive_and_consistent(self):
         """Every published subsidy must be positive and equal

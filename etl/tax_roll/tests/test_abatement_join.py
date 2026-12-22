@@ -4,17 +4,6 @@ import pandas as pd
 import pytest
 
 
-def test_abatement_tccode_421a_detection():
-    """421-a detection: any code containing '421' substring."""
-    codes_with_421a = ["421A", "421G", "421-A NEW"]
-    codes_without = ["CONDO", "J51", "SOLAR", "ICAP"]
-
-    for code in codes_with_421a:
-        assert "421" in code, f"Should detect 421-a in {code}"
-    for code in codes_without:
-        assert "421" not in code, f"Should NOT detect 421-a in {code}"
-
-
 def test_abatement_tccode_j51_detection():
     """J-51 detection: code starts with 'J51'."""
     assert "J51".startswith("J51")

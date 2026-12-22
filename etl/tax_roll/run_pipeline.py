@@ -10,12 +10,27 @@ Usage:
 """
 
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
 
 # `python -I` does not put the script's directory on sys.path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# config.py reads the fiscal year at import time, so hand it over first.
+def _fiscal_year_from_argv(argv: list[str]) -> str | None:
+    for i, a in enumerate(argv):
+        if a == "--fiscal-year" and i + 1 < len(argv):
+            return argv[i + 1]
+        if a.startswith("--fiscal-year="):
+            return a.split("=", 1)[1]
+    return None
+
+
+_fy = _fiscal_year_from_argv(sys.argv[1:])
+if _fy:
+    os.environ["NYC_FISCAL_YEAR"] = _fy
+
 from pipeline import config  # noqa: E402
 from pipeline.utils import setup_logging  # noqa: E402
 from pipeline.stage1_download import run as run_stage1

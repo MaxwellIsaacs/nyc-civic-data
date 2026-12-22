@@ -129,7 +129,8 @@ def run(fiscal_year: str = config.FISCAL_YEAR):
     # === Step 4: Renter Pass-Through Metrics ===
     class2_mask = core["rate_key"] == "2"
     has_units = core["units_resolved"].notna() & (core["units_resolved"] > 0)
-    renter_mask = class2_mask & has_units
+    # Whole buildings only. A condo apartment lot is one owner's unit, not a rent roll.
+    renter_mask = class2_mask & has_units & (core["units_source"] != "condo_unit")
 
     core["annual_tax_per_unit"] = np.where(
         renter_mask,

@@ -6,7 +6,17 @@ import os
 from pathlib import Path
 
 # --- Fiscal Year ---
-FISCAL_YEAR = "fy2026"
+# One entry per roll the pipeline can build. `abatement_period` is the last quarterly
+# rgyu-ii48 snapshot available for that TAXYR: move it to 4Q once DOF publishes it.
+ROLLS = {
+    "fy2026": {"year": "2026", "abatement_period": "4Q"},
+    "fy2027": {"year": "2027", "abatement_period": "3Q"},
+}
+# Set before import: run_pipeline.py and rebuild_from_sqlite.py copy --fiscal-year here.
+FISCAL_YEAR = os.environ.get("NYC_FISCAL_YEAR", "fy2026").lower()
+if FISCAL_YEAR not in ROLLS:
+    raise ValueError(f"unknown fiscal year {FISCAL_YEAR!r}; known: {sorted(ROLLS)}")
+FISCAL_YEAR_LABEL = FISCAL_YEAR.upper()
 
 # --- Paths ---
 PROJECT_DIR = Path(__file__).resolve().parent.parent
@@ -41,7 +51,7 @@ SOCRATA_API = "https://data.cityofnewyork.us/resource/{dataset_id}.csv"
 # The pipeline taxes exactly one roll, chosen here, and stage 2 hard-fails if
 # any row it keeps is from another year or period.
 PVAD_DATASET_ID = "8y4t-faws"
-PVAD_YEAR = "2026"
+PVAD_YEAR = ROLLS[FISCAL_YEAR]["year"]
 PVAD_PERIOD = "3"
 PVAD_ROLL = (PVAD_YEAR, PVAD_PERIOD)
 # Which value set to read: "fin" (FIN* = values as published on the final
@@ -88,11 +98,11 @@ ACRIS_SALES_BOROUGH_FILES = {
 
 # DOF Property Abatement Detail. One snapshot per (TAXYR, PERIOD) quarter;
 # TAXYR is the fiscal year. Pin the fiscal year of the roll and its last
-# quarterly snapshot (4Q, extract 2026-02-20 for FY2026). The newest extract
-# in the dataset is already FY2027, so "latest extract" is the wrong rule.
+# quarterly snapshot (4Q, extract 2026-02-20 for FY2026). The dataset holds
+# several fiscal years at once, so "latest extract" is the wrong rule.
 ABATEMENT_DETAIL_DATASET_ID = "rgyu-ii48"
 ABATEMENT_TAXYR = PVAD_YEAR
-ABATEMENT_PERIOD = "4Q"
+ABATEMENT_PERIOD = ROLLS[FISCAL_YEAR]["abatement_period"]
 ABATEMENT_DETAIL_URL = SOCRATA_API.format(dataset_id=ABATEMENT_DETAIL_DATASET_ID)
 
 # DOF Property Exemption Detail. Same (YEAR, PERIOD) keys as PVAD; only the
@@ -100,6 +110,13 @@ ABATEMENT_DETAIL_URL = SOCRATA_API.format(dataset_id=ABATEMENT_DETAIL_DATASET_ID
 # takes the taxable exemption from PVAD TXBEXTOT, which also covers STAR and
 # the residential exemptions this dataset omits.
 EXEMPTION_DETAIL_DATASET_ID = "muvi-b6kx"
+# 421-a is an exemption, so it lives in this dataset and never in the abatement file.
+# Codes are DOF's exemption classification codes (NYC Open Data myn9-hwsy) described
+# there as 421A. A "-C" suffix marks the construction period of the same program.
+# 421-b (5111), 421-g (1925) and the successors 467-m and 485-x (5124 to 5137) are left out.
+EXEMPTION_CODES_421A = frozenset({
+    "5110", "5113", "5114", "5116", "5117", "5118", "5119", "5120", "5121", "5122", "5123",
+})
 EXEMPTION_DETAIL_URL = SOCRATA_API.format(dataset_id=EXEMPTION_DETAIL_DATASET_ID)
 
 # J-51 — current and historical share the same Socrata dataset
@@ -116,6 +133,8 @@ ACS_API_BASE = "https://api.census.gov/data/{year}/acs/acs5"
 
 # NYC county FIPS codes (state FIPS 36)
 NYC_STATE_FIPS = "36"
+# 2020 tract GEOID -> NTA name. 2020 NTAs are unions of whole 2020 tracts.
+NTA_CROSSWALK_PATH = PROJECT_DIR.parent / "crossover" / "ct2020_neighborhood_crosswalk.csv"
 NYC_COUNTY_FIPS = {
     "bronx": "005",
     "kings": "047",     # Brooklyn

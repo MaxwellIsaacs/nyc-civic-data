@@ -47,6 +47,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -108,6 +109,20 @@ def check_socrata(dataset_id: str) -> dict:
     with http(f"https://data.cityofnewyork.us/api/views/{dataset_id}.json") as r:
         meta = json.load(r)
     return {"kind": "socrata", "id": dataset_id, "rowsUpdatedAt": meta.get("rowsUpdatedAt")}
+
+
+def newer_final_roll() -> str | None:
+    """Fiscal year of a complete final roll newer than the configured one, if DOF has published it.
+
+    The pipeline is pinned to one roll, so a new year never shows up as a changed feed.
+    """
+    query = urllib.parse.urlencode({
+        "$select": "year,count(*) as n", "$group": "year",
+        "$where": f"period='3' AND year>'{tr_config.PVAD_YEAR}'", "$order": "year DESC",
+    })
+    with http(f"https://data.cityofnewyork.us/resource/{tr_config.PVAD_DATASET_ID}.json?{query}", timeout=90) as r:
+        years = [x["year"] for x in json.load(r) if int(x["n"]) > 1_000_000]
+    return years[0] if years else None
 
 
 def check_sales() -> dict:
@@ -317,6 +332,14 @@ def _run(args, t_start: float) -> int:
         for name, ds in SOCRATA_FEEDS.items():
             current[name] = check_socrata(ds)
         current[SALES_FEED] = check_sales()
+        try:
+            newer = newer_final_roll()
+        except Exception as e:  # noqa: BLE001  informational only
+            log(f"could not check for a newer final roll: {e}")
+        else:
+            if newer:
+                log(f"WARNING: DOF has published the FY{newer} final roll; this build is still {tr_config.FISCAL_YEAR_LABEL}. "
+                    f"See 'Moving to a new fiscal year' in etl/tax_roll/README.md")
     housing_db = Path(args.housing_db) if args.housing_db else None
     if housing_db:
         if not housing_db.exists():

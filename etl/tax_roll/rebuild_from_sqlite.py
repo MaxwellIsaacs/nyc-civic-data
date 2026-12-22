@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sqlite3
 import sys
@@ -30,6 +31,22 @@ import pandas as pd
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+
+
+# config.py reads the fiscal year at import time, so hand it over first.
+def _fiscal_year_from_argv(argv: list[str]) -> str | None:
+    for i, a in enumerate(argv):
+        if a == "--fiscal-year" and i + 1 < len(argv):
+            return argv[i + 1]
+        if a.startswith("--fiscal-year="):
+            return a.split("=", 1)[1]
+    return None
+
+
+_fy = _fiscal_year_from_argv(sys.argv[1:])
+if _fy:
+    os.environ["NYC_FISCAL_YEAR"] = _fy
+
 from pipeline import stage3_join, stage4_compute, stage5_output  # noqa: E402
 
 REPO_ROOT = HERE.parents[1]
@@ -43,10 +60,11 @@ RENAME = {
 }
 
 
-def load_core(sqlite_path: Path) -> tuple[pd.DataFrame, dict[str, float]]:
+def load_core(sqlite_path: Path) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, float]]:
     con = sqlite3.connect(f"file:{sqlite_path}?mode=ro", uri=True)
     try:
         core = pd.read_sql_query("SELECT * FROM properties", con)
+        billing = pd.read_sql_query("SELECT * FROM condo_billing_lots", con)
         ref_rates = dict(con.execute("SELECT rate_name, rate_value FROM reference_rates").fetchall())
     finally:
         con.close()
@@ -57,13 +75,14 @@ def load_core(sqlite_path: Path) -> tuple[pd.DataFrame, dict[str, float]]:
     core["condo_no"] = pd.to_numeric(core["condo_no"], errors="coerce").astype("Int64").astype(str).replace("<NA>", "")
     for col in ("has_421a", "has_j51"):
         core[col] = core[col].fillna(0).astype(bool)
-    return core, ref_rates
+    core["taxable_assessed"] = core["cur_taxable_assessed"]
+    return core, billing, ref_rates
 
 
 def rebuild(sqlite_path: Path, out_dir: Path, fiscal_year: str) -> list[Path]:
-    core, ref_rates = load_core(sqlite_path)
+    core, billing, ref_rates = load_core(sqlite_path)
     tax_rates = stage4_compute._load_tax_rates(fiscal_year)
-    condos = stage3_join.aggregate_condo_buildings(core)
+    condos = stage3_join.aggregate_condo_buildings(core, billing=billing)
     if condos is None:
         raise RuntimeError("no condo buildings found in properties")
     condos = stage4_compute.compute_condo_subsidy(condos, core, ref_rates, tax_rates)

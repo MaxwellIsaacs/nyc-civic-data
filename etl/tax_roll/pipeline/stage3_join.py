@@ -14,10 +14,15 @@ import numpy as np
 import pandas as pd
 
 from . import config
+from .utils import CONDO_UNIT_BLDG_CLASSES, COOP_BLDG_CLASSES, load_nta_crosswalk
 
 logger = logging.getLogger("whopaystaxes.stage3")
 
 INTERMEDIATE = config.INTERMEDIATE_DIR
+
+
+# Building-level PLUTO fields copied from a condo's billing lot to its unit lots
+CONDO_FILL = ["ct2020", "cd", "council_district", "zoning_district"]
 
 
 def _read_parquet(name: str) -> pd.DataFrame | None:
@@ -31,14 +36,9 @@ def _read_parquet(name: str) -> pd.DataFrame | None:
     return df
 
 
-# DOF building class codes (nyc.gov/assets/finance/jump/hlpbldgcode.html).
-# Co-ops: C6 walk-up cooperative, C8 walk-up co-op (loft/warehouse conversion),
-# CC walk-up co-op under 11 units, D0 elevator co-op (loft/warehouse
-# conversion), D4 elevator cooperative, DC elevator co-op under 11 units,
-# R9 co-op within a condominium. Every other C*/D* code is a rental apartment
-# building (C7 is a walk-up rental with stores, not a co-op), except CM
-# (mobile homes/trailer parks). RR is "condominium rentals".
-COOP_BLDG_CLASSES = frozenset({"C6", "C8", "CC", "D0", "D4", "DC", "R9"})
+# Co-op classes live in utils. Every other C*/D* code is a rental apartment building
+# (C7 is a walk-up rental with stores, not a co-op), except CM (mobile homes/trailer
+# parks). RR is "condominium rentals".
 RENTAL_CONDO_BLDG_CLASSES = frozenset({"RR"})
 NON_APARTMENT_C_D_CLASSES = frozenset({"CM"})
 
@@ -85,6 +85,55 @@ def _property_type(bldg_class: str, condo_no: str) -> str:
     return "commercial"
 
 
+def resolve_units(core: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    """Residential units per lot and where the number came from."""
+    pluto = pd.to_numeric(core["units_res"], errors="coerce")
+    hpd = pd.to_numeric(core["hpd_units"], errors="coerce")
+    condo = core["condo_no"].fillna("").astype(str).str.strip()
+    condo_unit = core["bldg_class"].isin(CONDO_UNIT_BLDG_CLASSES) & ~condo.isin(["", "0"])
+    units = pd.Series(np.nan, index=core.index)
+    source = pd.Series("unknown", index=core.index)
+    for mask, value, name in [(hpd > 0, hpd, "hpd"), (pluto > 0, pluto, "pluto"), (condo_unit, 1, "condo_unit")]:
+        units = units.mask(mask, value)
+        source = source.mask(mask, name)
+    return units, source
+
+
+def condo_billing_lots(pluto: pd.DataFrame) -> pd.DataFrame:
+    """One row per condo billing lot (lots 7501 and up), with the roll's 6-digit condo number.
+
+    The assessment roll carries condo unit lots but not billing lots. PLUTO and HPD do the
+    opposite: units, violations and litigation for a condo building sit on the billing lot.
+    This table is the bridge. PLUTO's condo number repeats across boroughs; the roll's is
+    the borough digit followed by that number, zero-padded to five digits.
+    """
+    number = pd.to_numeric(pluto["condo_no"], errors="coerce").fillna(0).astype(int)
+    keep = pluto["bbl"].str[6:].between("7501", "7599") & (number > 0)
+    out = pluto.loc[keep, ["bbl", "units_res", "units_total", "res_area"]].rename(columns={"bbl": "billing_bbl"})
+    out.insert(1, "condo_no", out["billing_bbl"].str[0] + number[keep].astype(str).str.zfill(5))
+    return out.sort_values("billing_bbl").reset_index(drop=True)
+
+
+def fill_from_billing_lots(core: pd.DataFrame, pluto: pd.DataFrame) -> pd.DataFrame:
+    """Copy location fields from a condo's billing lot to its unit lots, where they are blank.
+
+    A condo can have several billing lots (Parkchester spans many blocks), so take the one
+    on the unit's own block and fall back to the condo's first billing lot in PLUTO order.
+    """
+    fields = ["latitude", "longitude", *CONDO_FILL]
+    lots = condo_billing_lots(pluto)[["billing_bbl", "condo_no"]]
+    src = pluto[["bbl", *fields]].merge(lots, left_on="bbl", right_on="billing_bbl")
+    src = src[src["latitude"].notna()]
+    condo = core["condo_no"].fillna("").astype(str).str.strip()
+    by_block = src.assign(k=src["condo_no"] + src["bbl"].str[:6]).drop_duplicates("k").set_index("k")
+    by_condo = src.drop_duplicates("condo_no").set_index("condo_no")
+    for c in fields:
+        value = (condo + core["bbl"].str[:6]).map(by_block[c]).fillna(condo.map(by_condo[c]))
+        blank = core[c].isna() | (core[c].astype(str).str.strip() == "")
+        core[c] = core[c].where(~blank, value)
+    return core
+
+
 def run(fiscal_year: str = config.FISCAL_YEAR):
     """Join all cleaned datasets and enrich."""
     logger.info(f"Stage 3: Join & enrich — {fiscal_year}")
@@ -112,60 +161,11 @@ def run(fiscal_year: str = config.FISCAL_YEAR):
         logger.info(f"[join] PLUTO match rate (BBL): {match_pct:.1f}%")
 
         # --- Condo unit backfill ---
-        # Condo units don't match PLUTO on BBL (PLUTO has one record per complex).
-        # Use the condo number + borough to propagate lat/lng/ct2020 from the complex.
-        # PVAD condo_no is 6-digit "{borough_digit}{condono:05d}", PLUTO condo_no is
-        # the raw 3-4 digit condono. Condono values collide across boroughs (~3K),
-        # so we must join on (borough, condono) to avoid cross-borough mismatches.
-        BORO_ABBR_TO_DIGIT = {"MN": "1", "BX": "2", "BK": "3", "QN": "4", "SI": "5"}
-
-        pluto_condos = pluto[
-            pluto["condo_no"].fillna("").astype(str).str.strip().ne("")
-            & pluto["condo_no"].notna()
-        ][["condo_no", "borough", "latitude", "longitude", "ct2020"]].copy()
-        pluto_condos = pluto_condos.rename(columns={
-            "condo_no": "_pluto_condono",
-            "latitude": "_condo_lat",
-            "longitude": "_condo_lng",
-            "ct2020": "_condo_ct2020",
-        })
-        # Normalize PLUTO condono: strip whitespace, drop leading zeros
-        pluto_condos["_pluto_condono"] = (
-            pluto_condos["_pluto_condono"].astype(str).str.strip().str.lstrip("0")
-        )
-        # Map PLUTO borough abbreviation to digit for join with PVAD
-        pluto_condos["_boro_digit"] = pluto_condos["borough"].map(BORO_ABBR_TO_DIGIT)
-        pluto_condos = pluto_condos[
-            pluto_condos["_pluto_condono"].ne("") & pluto_condos["_boro_digit"].notna()
-        ]
-        pluto_condos = pluto_condos.drop_duplicates(
-            subset=["_boro_digit", "_pluto_condono"], keep="first"
-        )
-        pluto_condos = pluto_condos.drop(columns=["borough"])
-
-        # Extract borough digit and PLUTO-style condono from PVAD's 6-digit condo_no
-        _pvad_condo = core["condo_no"].fillna("").astype(str).str.strip()
-        core["_boro_digit"] = _pvad_condo.str[0]       # leading borough digit
-        core["_pluto_condono"] = (
-            _pvad_condo.str[1:]       # drop leading borough digit
-            .str.lstrip("0")          # drop leading zeros to match PLUTO format
-        )
-
-        core = core.merge(
-            pluto_condos, on=["_boro_digit", "_pluto_condono"], how="left"
-        )
-
-        # Backfill lat/lng for condo units that didn't match PLUTO on BBL
-        missing_lat = core["latitude"].isna() & core["_condo_lat"].notna()
-        core.loc[missing_lat, "latitude"] = core.loc[missing_lat, "_condo_lat"]
-        core.loc[missing_lat, "longitude"] = core.loc[missing_lat, "_condo_lng"]
-
-        # Backfill ct2020
-        missing_ct = (core["ct2020"].isna() | (core["ct2020"].astype(str).str.strip() == ""))
-        fill_ct = missing_ct & core["_condo_ct2020"].notna()
-        core.loc[fill_ct, "ct2020"] = core.loc[fill_ct, "_condo_ct2020"]
-
-        core.drop(columns=["_boro_digit", "_pluto_condono", "_condo_lat", "_condo_lng", "_condo_ct2020"], inplace=True)
+        # Condo unit lots don't match PLUTO on BBL: PLUTO has one record per billing lot.
+        core = fill_from_billing_lots(core, pluto)
+        billing = condo_billing_lots(pluto)
+        billing.to_parquet(INTERMEDIATE / "condo_billing_lots.parquet", index=False, engine="pyarrow")
+        logger.info(f"[join] Condo billing lots: {len(billing):,}")
 
         backfill_pct = core["latitude"].notna().mean() * 100
         logger.info(f"[join] After condo backfill: {backfill_pct:.1f}% have lat/lng "
@@ -195,8 +195,9 @@ def run(fiscal_year: str = config.FISCAL_YEAR):
     else:
         # Add empty PLUTO columns
         for col in ["units_res", "units_total", "res_area", "latitude", "longitude",
-                     "ct2020", "nta2020", "condo_no_pluto"]:
+                     "ct2020", "nta2020", "condo_no_pluto", "cd", "council_district", "zoning_district"]:
             core[col] = None
+        billing = None
 
     if hpd is not None:
         core = core.merge(hpd, on="bbl", how="left")
@@ -227,7 +228,7 @@ def run(fiscal_year: str = config.FISCAL_YEAR):
         logger.info(f"[join] Exemption match rate: {match_pct:.1f}%")
 
     # Fill NaN for financial columns
-    for col in ["total_abatement_amount", "total_exempt_value"]:
+    for col in ["total_abatement_amount", "total_exempt_value", "exemption_421a_value"]:
         if col in core.columns:
             core[col] = core[col].fillna(0)
 
@@ -238,20 +239,8 @@ def run(fiscal_year: str = config.FISCAL_YEAR):
     logger.info(f"[join] Core table after joins: {len(core):,} rows")
 
     # === Step 2: Unit Count Resolution ===
-    # Priority: manual override > PLUTO > HPD legal units > unknown
-    def _resolve(row):
-        pluto_units = row.get("units_res")
-        if pd.notna(pluto_units) and int(pluto_units) > 0:
-            return int(pluto_units), "pluto"
-        hpd_u = row.get("hpd_units")
-        if pd.notna(hpd_u) and int(hpd_u) > 0:
-            return int(hpd_u), "hpd"
-        return np.nan, "unknown"
-
-    resolved = core.apply(_resolve, axis=1, result_type="expand")
-    resolved.columns = ["units_resolved", "units_source"]
-    core["units_resolved"] = resolved["units_resolved"]
-    core["units_source"] = resolved["units_source"]
+    # Priority: manual override > condo apartment lot (always 1) > PLUTO > HPD legal units > unknown
+    core["units_resolved"], core["units_source"] = resolve_units(core)
 
     # Log (but don't auto-resolve) large PLUTO-vs-HPD disagreements on Class 2 —
     # these feed the manual unit_count_overrides worklist.
@@ -323,6 +312,10 @@ def run(fiscal_year: str = config.FISCAL_YEAR):
         core.loc[core["geoid"].str.len() != 11, "geoid"] = ""
         core.drop(columns=["_county"], inplace=True)
 
+        # Neighborhood from the tract. PLUTO's export no longer carries an NTA column.
+        core["nta2020"] = core["geoid"].map(load_nta_crosswalk(config.NTA_CROSSWALK_PATH)).fillna("")
+        logger.info(f"[join] NTA match rate: {(core['nta2020'] != '').mean() * 100:.1f}%")
+
         # Ensure ACS has geoid
         if "geoid" in acs.columns:
             acs["geoid"] = acs["geoid"].fillna("").astype(str)
@@ -350,7 +343,7 @@ def run(fiscal_year: str = config.FISCAL_YEAR):
     logger.info(f"[join] Wrote core_joined: {len(core):,} rows to {core_path}")
 
     # === Step 6: Condo Building Aggregation ===
-    condo_buildings = aggregate_condo_buildings(core, condo_unit_overrides)
+    condo_buildings = aggregate_condo_buildings(core, condo_unit_overrides, billing)
     if condo_buildings is not None:
         condo_path = INTERMEDIATE / "condo_buildings.parquet"
         condo_buildings.to_parquet(condo_path, index=False, engine="pyarrow")
@@ -359,11 +352,23 @@ def run(fiscal_year: str = config.FISCAL_YEAR):
     logger.info("Stage 3 complete")
 
 
-def aggregate_condo_buildings(core: pd.DataFrame, condo_unit_overrides: dict[str, int] | None = None):
+HDFC_OWNER_RE = r"\bH\.?D\.?F\.?C\b|HOUSING\s+DEV\w*\s+FUND"
+
+
+def aggregate_condo_buildings(
+    core: pd.DataFrame,
+    condo_unit_overrides: dict[str, int] | None = None,
+    billing: pd.DataFrame | None = None,
+):
     """Group condo unit lots into whole-building rows keyed by condo_no.
 
     Shared by run() and by rebuild_from_sqlite.py. Returns None when there is
     no condo_no column or no condo lots.
+
+    total_units is residential units: the larger of PLUTO's count on the billing lots and
+    the number of apartment lots. Neither is enough alone. One lot can hold a whole block
+    of rentals (605 West 42 Street: 15 lots, 1,166 apartments), and lots also include
+    parking, storage and shops. 0 means no known apartments, e.g. an office condo.
     """
     # Resolve condo_no from PVAD or PLUTO
     condo_col = "condo_no"
@@ -377,6 +382,9 @@ def aggregate_condo_buildings(core: pd.DataFrame, condo_unit_overrides: dict[str
         condo_props["condo_no_str"] = condo_props[condo_col].astype(str).str.strip()
 
         if len(condo_props) > 0:
+            condo_props["is_unit_lot"] = condo_props["bldg_class"].isin(CONDO_UNIT_BLDG_CLASSES)
+            condo_props["has_hdfc_lot"] = condo_props["owner"].fillna("").str.contains(HDFC_OWNER_RE, case=False, regex=True)
+
             # Check for multi-address complexes
             addr_per_condo = condo_props.groupby("condo_no_str")["full_address"].nunique()
             multi_addr = addr_per_condo[addr_per_condo > 1]
@@ -384,7 +392,7 @@ def aggregate_condo_buildings(core: pd.DataFrame, condo_unit_overrides: dict[str
                 logger.info(f"[join] Multi-address condo complexes: {len(multi_addr)}")
 
             condo_buildings = condo_props.groupby("condo_no_str").agg(
-                total_units=("units_resolved", "sum"),
+                residential_unit_lots=("is_unit_lot", "sum"),
                 total_market_value=("cur_market_total", "sum"),
                 total_assessed_value=("cur_actual_assessed", "sum"),
                 total_taxable_assessed=("cur_taxable_assessed", "sum"),
@@ -398,14 +406,20 @@ def aggregate_condo_buildings(core: pd.DataFrame, condo_unit_overrides: dict[str
                 bldg_class=("bldg_class", "first"),
                 has_421a=("has_421a", "any"),
                 has_j51=("has_j51", "any"),
+                has_hdfc_lot=("has_hdfc_lot", "any"),
                 num_lots=("bbl", "count"),
             ).reset_index()
             condo_buildings = condo_buildings.rename(columns={"condo_no_str": "condo_no"})
 
-            # For condos, units_resolved is NaN per-lot (each lot IS a unit),
-            # so the sum is 0. Use num_lots (BBL count) as the unit count.
-            zero_units = condo_buildings["total_units"].fillna(0) == 0
-            condo_buildings.loc[zero_units, "total_units"] = condo_buildings.loc[zero_units, "num_lots"]
+            unit_lots = condo_buildings["residential_unit_lots"].astype(int)
+            pluto_units = pd.Series(0, index=condo_buildings.index)
+            if billing is not None and len(billing):
+                per_condo = billing.groupby(billing["condo_no"].astype(str))["units_res"].sum()
+                pluto_units = condo_buildings["condo_no"].map(per_condo).fillna(0).astype(int)
+            condo_buildings["total_units"] = np.maximum(unit_lots, pluto_units)
+            condo_buildings["units_source"] = np.select(
+                [condo_buildings["total_units"] == 0, pluto_units > unit_lots], ["none", "pluto"], "unit_lots"
+            )
 
             # Manual condo-building unit overrides (curated true unit counts)
             if condo_unit_overrides:

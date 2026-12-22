@@ -1,8 +1,8 @@
 # etl/tax_roll
 
-Five-stage FY2026 NYC property tax roll pipeline (from whopaystaxes). Produces the parcel SQLite database published as `module3.sqlite` (1,145,314 tax lots) and the `datasets/tax_and_budget/` extracts.
+Five-stage NYC property tax roll pipeline (from whopaystaxes). Produces the parcel SQLite database published as `module3.sqlite` (1,145,314 tax lots) and the `datasets/tax_and_budget/` extracts.
 
-The roll is pinned in `pipeline/config.py`: `PVAD_YEAR = "2026"`, `PVAD_PERIOD = "3"` (final roll, per the dataset's data dictionary), FIN* values. Stage 2 hard-fails on any row from another year or period, sums easement and REUC records into their lot, and logs billable AV by class against DOF's FY2026 Table 4. Stage 4 taxes `txbtot - txbextot` at each record's class rate and subtracts abatements (`ABATEMENT_TAXYR`/`ABATEMENT_PERIOD`). Validation against DOF is in the root README's "Known data caveats".
+The rolls it can build are listed in `ROLLS` in `pipeline/config.py` (FY2026, the published default, and FY2027). `--fiscal-year` or `NYC_FISCAL_YEAR` picks one. Each is a final roll (`PVAD_PERIOD = "3"`, per the dataset's data dictionary), FIN* values. Stage 2 hard-fails on any row from another year or period, sums easement and REUC records into their lot, and logs billable AV by class against DOF's FY2026 Table 4. Stage 4 taxes `txbtot - txbextot` at each record's class rate and subtracts abatements (`ABATEMENT_TAXYR`/`ABATEMENT_PERIOD`). Validation against DOF is in the root README's "Known data caveats".
 
 Set `NYC_TAX_ROLL_WORKDIR` to keep downloads, intermediates and outputs outside the checkout, and `CENSUS_API_KEY` for the ACS download (the Census API now rejects keyless requests).
 
@@ -26,4 +26,11 @@ python run_pipeline.py --stages 1 --force
 
 Source identifiers live in `pipeline/config.py` and are documented in [`docs/SOURCING_AND_PROVENANCE.md`](../../docs/SOURCING_AND_PROVENANCE.md). Hand-curated inputs are in `data/manual/`. Tests: `pytest tests/`. Analysis scripts in `analysis/` are exploratory and not part of the published pipeline.
 
-Caveat: in downstream tables `has_421a` is 0 on every row. Use `total_abatement_amount > 0`.
+## Moving to a new fiscal year
+
+DOF publishes the final roll in May. `make refresh` logs a warning when a newer one than the default is out.
+
+1. Add the year to `ROLLS` with the latest `rgyu-ii48` quarter for that `taxyr`, and its adopted rates to `data/manual/tax_rates.json`. DOF bills the first half of the year at the old rates and lists the new ones once the Council adopts them, usually in the autumn.
+2. Run `python run_pipeline.py --fiscal-year fyNNNN --stages all`.
+3. When DOF's Annual Report for the year is out (summer after the roll), put its Table 4 and 5 figures in `etl/dof_reference.json`. `make refresh` refuses to validate without them.
+4. Change the default in `config.py`, then update the README numbers and the data dictionary.

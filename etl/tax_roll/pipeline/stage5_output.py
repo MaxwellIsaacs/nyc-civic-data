@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from . import config
+from .utils import load_nta_crosswalk
 
 logger = logging.getLogger("whopaystaxes.stage5")
 
@@ -46,6 +47,10 @@ def _sanitize(obj):
     if isinstance(obj, np.bool_):
         return bool(obj)
     return obj
+
+
+def _tax_rates() -> dict[str, float]:
+    return json.loads((config.MANUAL_DIR / "tax_rates.json").read_text())[config.FISCAL_YEAR]
 
 
 def _borough_name(boro: int) -> str:
@@ -102,7 +107,18 @@ def generate_sqlite():
             condo_no INTEGER,
             property_type TEXT,
             ct2020 TEXT,
-            nta2020 TEXT
+            nta2020 TEXT,
+            gross_tax INTEGER,
+            exempt_assessed INTEGER,
+            exemption_codes TEXT,
+            exemption_421a_value INTEGER,
+            abatement_types TEXT,
+            sale_lot_count INTEGER,
+            sale_scope TEXT,
+            sale_arms_length INTEGER,
+            community_district INTEGER,
+            council_district INTEGER,
+            zoning_district TEXT
         )
     """)
 
@@ -113,6 +129,7 @@ def generate_sqlite():
         "effective_rate", "units_resolved", "units_source", "avg_unit_sqft",
         "monthly_tax_per_unit", "counterfactual_monthly_at_class1",
         "monthly_savings_at_class1", "pct_of_median_rent",
+        "gross_tax", "cur_taxable_exempt",
     ]].copy()
 
     # Add optional columns with safe defaults
@@ -123,6 +140,9 @@ def generate_sqlite():
         ("latitude", None), ("longitude", None),
         ("year_built", 0), ("res_area", 0), ("condo_no", 0),
         ("property_type", "unknown"), ("nta2020", ""),
+        ("exemption_codes", None), ("exemption_421a_value", 0), ("abatement_types", None),
+        ("sale_lot_count", None), ("sale_scope", None), ("sale_arms_length", None),
+        ("cd", None), ("council_district", None), ("zoning_district", None),
     ]:
         if col in core.columns:
             props[col] = core[col]
@@ -145,12 +165,14 @@ def generate_sqlite():
     # condo_no is declared INTEGER but arrives as strings with "" for non-condos,
     # which SQLite stores as TEXT — a mixed-type column where `condo_no = ?`
     # matches only one of the two types. Store real integers, NULL otherwise.
-    if "condo_no" in props.columns:
-        props["condo_no"] = pd.to_numeric(props["condo_no"], errors="coerce")
+    for col in ["condo_no", "cd", "council_district"]:
+        props[col] = pd.to_numeric(props[col], errors="coerce")
+    props["zoning_district"] = props["zoning_district"].replace("", None)
 
     # Convert numeric columns to int where needed
     for col in ["cur_market_total", "cur_actual_assessed", "taxable_assessed",
-                "net_tax", "total_abatement_amount", "res_area", "year_built"]:
+                "net_tax", "total_abatement_amount", "res_area", "year_built",
+                "gross_tax", "cur_taxable_exempt", "exemption_421a_value"]:
         if col in props.columns:
             props[col] = pd.to_numeric(props[col], errors="coerce").fillna(0).round(0).astype(int)
 
@@ -158,6 +180,8 @@ def generate_sqlite():
     props = props.rename(columns={
         "cur_market_total": "market_value",
         "cur_actual_assessed": "assessed_value",
+        "cur_taxable_exempt": "exempt_assessed",
+        "cd": "community_district",
     })
 
     # Replace NaN with None for SQLite
@@ -197,6 +221,7 @@ def generate_sqlite():
         for col in ["median_household_income", "median_gross_rent"]:
             if col in acs_out.columns:
                 acs_out.loc[acs_out[col] <= -666_000_000, col] = None
+        acs_out["nta2020"] = acs_out["ct2020"].map(load_nta_crosswalk(config.NTA_CROSSWALK_PATH)).fillna("")
         acs_out = acs_out.where(acs_out.notna(), None)
         acs_out.to_sql("census_tracts", conn, if_exists="append", index=False)
         logger.info(f"[sqlite] Inserted {len(acs_out):,} rows into census_tracts")
@@ -213,6 +238,54 @@ def generate_sqlite():
     conn.commit()
     logger.info(f"[sqlite] Inserted {len(ref_rates)} reference rates")
 
+    # Every rolling sale above $10,000 (properties.sale_* holds only the latest per lot)
+    conn.execute("""
+        CREATE TABLE sales (
+            bbl TEXT,
+            sale_date TEXT,
+            sale_price INTEGER,
+            building_class_at_sale TEXT,
+            sale_lot_count INTEGER,
+            sale_scope TEXT,
+            sale_arms_length INTEGER
+        )
+    """)
+    sales_path = INTERMEDIATE / "sales_clean.parquet"
+    if sales_path.exists():
+        sales = pd.read_parquet(sales_path)
+        sales["sale_price"] = sales["sale_price"].round(0).astype(int)
+        sales.to_sql("sales", conn, if_exists="append", index=False)
+        logger.info(f"[sqlite] Inserted {len(sales):,} rows into sales")
+
+    # Bridge from condo billing lots (HPD, PLUTO) to the roll's condo numbers
+    conn.execute("""
+        CREATE TABLE condo_billing_lots (
+            billing_bbl TEXT PRIMARY KEY,
+            condo_no INTEGER,
+            units_res INTEGER,
+            units_total INTEGER,
+            res_area INTEGER
+        )
+    """)
+    billing_path = INTERMEDIATE / "condo_billing_lots.parquet"
+    if billing_path.exists():
+        billing = pd.read_parquet(billing_path)
+        billing["condo_no"] = billing["condo_no"].astype(int)
+        billing.to_sql("condo_billing_lots", conn, if_exists="append", index=False)
+        logger.info(f"[sqlite] Inserted {len(billing):,} rows into condo_billing_lots")
+
+    # What this file is. No timestamp: the same inputs must give the same bytes.
+    conn.execute("CREATE TABLE build_info (key TEXT PRIMARY KEY, value TEXT)")
+    conn.executemany("INSERT INTO build_info VALUES (?, ?)", [
+        ("dataset", "nyc-civic-data module3"),
+        ("license", "CC0-1.0"),
+        ("fiscal_year", config.FISCAL_YEAR_LABEL),
+        ("assessment_roll", f"{config.PVAD_DATASET_ID} year={config.PVAD_YEAR} period={config.PVAD_PERIOD}"),
+        ("abatement_snapshot", f"{config.ABATEMENT_DETAIL_DATASET_ID} taxyr={config.ABATEMENT_TAXYR} period={config.ABATEMENT_PERIOD}"),
+        ("tax_rates", json.dumps(_tax_rates())),
+        ("acs_vintage", "2019-2023"),
+    ])
+
     # Indexes
     conn.execute("CREATE INDEX idx_properties_address ON properties(full_address)")
     conn.execute("CREATE INDEX idx_properties_borough ON properties(borough)")
@@ -220,6 +293,8 @@ def generate_sqlite():
     conn.execute("CREATE INDEX idx_properties_latlon ON properties(latitude, longitude)")
     conn.execute("CREATE INDEX idx_properties_ct2020 ON properties(ct2020)")
     conn.execute("CREATE INDEX idx_properties_condo_no ON properties(condo_no)")
+    conn.execute("CREATE INDEX idx_sales_bbl ON sales(bbl)")
+    conn.execute("CREATE INDEX idx_condo_billing_lots_condo_no ON condo_billing_lots(condo_no)")
     conn.commit()
     logger.info("[sqlite] Created indexes")
 
@@ -301,16 +376,16 @@ def generate_condo_index_json():
     # Filter: only buildings that (a) have a positive subsidy vs citywide avg,
     # (b) are actually paying some tax (excludes new-construction billing artifacts
     # where market value and billing live on different lots producing $0 actual tax),
-    # and (c) have a credible residential unit count. MIN_UNITS guards against
-    # num_lots fallback artifacts where a tower shows 2-3 "units"; a top-200
-    # citywide list should only contain real multi-unit buildings anyway.
+    # and (c) have at least MIN_UNITS apartments on their own lots. Many rental towers and
+    # office buildings are condos on paper only (Sky, 605 West 42 Street: 15 lots, 1,166
+    # rentals, no apartment lots). They are not what a condo index is about.
     MIN_UNITS = 10
     positive = condos[
         (condos["annual_subsidy"] > 0) &
         # >= $1, not > 0: when an abatement equals the whole bill (Brooklyn
         # Bridge Park PILOT lots) gross - abatement leaves float residue of cents.
         (condos["actual_tax"].fillna(0) >= 1) &
-        (condos["total_units"].fillna(0) >= MIN_UNITS)
+        (condos["residential_unit_lots"].fillna(0) >= MIN_UNITS)
     ].copy()
     if len(positive) == 0:
         # Do NOT fall back to negative subsidies with the sign flipped — that would
@@ -340,7 +415,12 @@ def generate_condo_index_json():
             "counterfactual_annual_tax": int(row.get("counterfactual_tax", 0)) if pd.notna(row.get("counterfactual_tax")) else 0,
             "annual_subsidy": int(row["annual_subsidy"]),
             "per_unit_subsidy": int(row.get("per_unit_subsidy", 0)) if pd.notna(row.get("per_unit_subsidy")) else 0,
+            "units_source": row["units_source"],
+            "residential_unit_lots": int(row["residential_unit_lots"]),
+            "lot_count": int(row["num_lots"]),
+            "has_421a": bool(row["has_421a"]),
             "has_j51": bool(row.get("has_j51", False)),
+            "has_hdfc_lot": bool(row["has_hdfc_lot"]),
             "year_built": int(row.get("year_built", 0)) if pd.notna(row.get("year_built")) else None,
             "comparison_neighborhood": None,
             "comparison_per_unit_tax": None,
@@ -348,7 +428,7 @@ def generate_condo_index_json():
 
     output = {
         "generated_date": date.today().isoformat(),
-        "fiscal_year": f"FY{config.FISCAL_YEAR.replace('fy', '').upper()}",
+        "fiscal_year": config.FISCAL_YEAR_LABEL,
         "citywide_avg_effective_rate": ref_rates["citywide_avg"],
         "headline_total_subsidy": int(headline_total),
         "buildings": buildings,
@@ -359,6 +439,21 @@ def generate_condo_index_json():
     dest.write_text(json.dumps(_sanitize(output), indent=2) + "\n")
     logger.info(f"[json] Wrote condo_index.json ({len(buildings)} buildings)")
     return dest
+
+
+def sale_tax_share(core: pd.DataFrame, property_type: str, min_price: int = 100_000) -> float | None:
+    """Median net tax / sale price over arms-length, single-lot sales of taxable class 2 lots.
+
+    Class "2" only: 2a to 2c are small buildings whose assessments are capped.
+    """
+    if "sale_scope" not in core.columns:
+        return None
+    s = core[
+        (core["property_type"] == property_type) & (core["taxclass"] == "2")
+        & (core["sale_scope"] == "lot") & (core["sale_arms_length"] == 1)
+        & (core["sale_price"] >= min_price) & (core["taxable_assessed"] > 0)
+    ]
+    return float((s["net_tax"] / s["sale_price"]).median()) if len(s) >= 100 else None
 
 
 def generate_replay_stats_json():
@@ -373,31 +468,36 @@ def generate_replay_stats_json():
         "source": "NYS Real Property Tax Law, S1981 c.1057",
         "source_url": None,
     })
-    stats.append({
-        "stat": "Renters indirectly pay property tax through their rent — and their buildings are taxed at higher effective rates than luxury condos.",
-        "source": "whopaystaxes.nyc analysis of DOF assessment roll",
-        "source_url": "/lookup",
-    })
+    # Computed: tax as a share of the sale price, larger rentals vs condos. DOF values
+    # condos as if they were rentals, so on DOF's own market value condos look taxed
+    # MORE heavily than rentals. The gap only shows against real prices.
+    rental, condo = sale_tax_share(core, "rental"), sale_tax_share(core, "condo")
+    if rental and condo and rental > condo:
+        stats.append({
+            "stat": f"Measured against recent sale prices, larger rental buildings pay about {rental:.1%} a year in property tax. Condos pay about {condo:.1%}.",
+            "source": f"DOF {config.FISCAL_YEAR_LABEL} assessment roll and DOF rolling sales, median of arms-length single-lot sales, tax class 2",
+            "source_url": None,
+        })
 
     # Computed: total collection
     total_tax = core["net_tax"].sum()
     total_tax_b = total_tax / 1e9
     stats.append({
         "stat": f"NYC collects ${total_tax_b:.1f} billion in property taxes annually — more than any other US city.",
-        "source": "DOF Property Valuation and Assessment Data FY2026",
+        "source": f"DOF Property Valuation and Assessment Data {config.FISCAL_YEAR_LABEL}",
         "source_url": None,
     })
 
-    # Computed: Class 1 vs Class 2 median effective rate
-    class1_median = core.loc[core["rate_key"] == "1", "effective_rate"].dropna().median()
-    class2_median = core.loc[core["rate_key"] == "2", "effective_rate"].dropna().median()
-    if class1_median > 0 and class2_median > 0:
-        ratio = class2_median / class1_median
-        stats.append({
-            "stat": f"The median effective tax rate for Class 2 buildings ({class2_median:.2%}) is {ratio:.1f}x higher than for Class 1 homes ({class1_median:.2%}).",
-            "source": "DOF FY2026 assessment roll analysis",
-            "source_url": None,
-        })
+    # Computed: class 1 vs class 2, total tax over total market value of taxable lots.
+    # Not a median of class 2 lots: 7 in 10 of those are single condo apartments.
+    taxable = core[core["taxable_assessed"] > 0]
+    by_class = taxable.groupby("rate_key")[["net_tax", "cur_market_total"]].sum()
+    class1, class2 = (by_class.loc[k, "net_tax"] / by_class.loc[k, "cur_market_total"] for k in ("1", "2"))
+    stats.append({
+        "stat": f"Apartment buildings, co-ops and condos (tax class 2) pay {class2:.2%} of their official market value in property tax. One- to three-family homes (class 1) pay {class1:.2%}, a gap of {class2 / class1:.1f}x.",
+        "source": f"DOF {config.FISCAL_YEAR_LABEL} assessment roll, total tax over total market value of taxable property",
+        "source_url": None,
+    })
 
     dest = OUTPUT / "replay_stats.json"
     dest.parent.mkdir(parents=True, exist_ok=True)
